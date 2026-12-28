@@ -70,7 +70,7 @@
   if (!staleBanner) {
     staleBanner = document.createElement('p');
     staleBanner.id = 'results-stale-banner';
-    staleBanner.className = 'results-stale no-print';
+    staleBanner.className = 'results-stale';
     staleBanner.hidden = true;
     staleBanner.setAttribute('role', 'status');
     resultsPanel.insertBefore(staleBanner, resultsPanel.querySelector('.actions'));
@@ -482,20 +482,43 @@
     URL.revokeObjectURL(a.href);
   });
 
-  function restorePrintDate() {
-    const pd = document.getElementById('print-date');
-    pd.hidden = true;
+  const printDateEl = document.getElementById('print-date');
+  let printSnapshot = null;
+
+  function formatPrintDate() {
+    return (
+      'Wygenerowano: ' + new Date().toLocaleString('pl-PL', { dateStyle: 'long', timeStyle: 'short' })
+    );
   }
 
-  window.addEventListener('afterprint', restorePrintDate);
+  function restoreAfterPrint() {
+    if (printSnapshot) {
+      printDateEl.hidden = printSnapshot.hidden;
+      printDateEl.textContent = printSnapshot.text;
+      printSnapshot = null;
+    } else {
+      printDateEl.hidden = true;
+    }
+  }
+
+  window.addEventListener('beforeprint', () => {
+    printSnapshot = { hidden: printDateEl.hidden, text: printDateEl.textContent };
+    const ok = recalc();
+    if (ok && lastResult) {
+      printDateEl.hidden = false;
+      printDateEl.textContent = formatPrintDate();
+    } else {
+      printDateEl.hidden = true;
+      printDateEl.textContent = '';
+    }
+  });
+
+  window.addEventListener('afterprint', restoreAfterPrint);
 
   btnPrint.addEventListener('click', () => {
     if (!recalc() || !lastResult) return;
-    const pd = document.getElementById('print-date');
-    pd.hidden = false;
-    pd.textContent =
-      'Wygenerowano: ' +
-      new Date().toLocaleString('pl-PL', { dateStyle: 'long', timeStyle: 'short' });
+    printDateEl.hidden = false;
+    printDateEl.textContent = formatPrintDate();
     window.print();
   });
 

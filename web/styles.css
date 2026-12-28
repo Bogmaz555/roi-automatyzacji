@@ -391,6 +391,25 @@ thead th {
     display: none !important;
   }
 
+  .results-panel.results-outdated .kpi-grid,
+  .results-panel.results-outdated .table-wrap,
+  .results-panel.results-outdated .chart-host,
+  .results-panel.results-outdated .assumptions-summary,
+  .results-panel.results-outdated h3,
+  .results-panel.results-outdated .milestone-heading,
+  .results-panel.results-outdated #cumulative-milestones,
+  .results-panel.results-outdated #print-date {
+    display: none !important;
+  }
+
+  .results-panel.results-outdated .results-stale {
+    display: block !important;
+    opacity: 1 !important;
+    margin: 1rem 0;
+    font-size: 11pt;
+    border: 2px solid #8a4b00;
+  }
+
   .layout {
     display: block;
     padding: 0;

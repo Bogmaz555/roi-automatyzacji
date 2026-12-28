@@ -30,7 +30,7 @@ Wymagania: Python 3 (biblioteka standardowa) oraz Node.js do testów logiki (`no
 
 - **Organizacja pracy:** liczba zmian (1–3), operatorzy na zmianę, pełny miesięczny koszt etatu (koszt pracodawcy), dni robocze w roku.
 - **Inwestycja:** CAPEX netto, roczny koszt serwisu i energii.
-- **Finansowanie:** gotówka lub leasing finansowy (wpłata własna %, okres w miesiącach, roczny koszt finansowania %, wykup %).
+- **Finansowanie:** gotówka lub leasing finansowy (wpłata własna %, okres **1–60 miesięcy** — zgodnie z pięcioletnim horyzontem analizy, roczny koszt finansowania %, wykup %).
 - **Korzyści:** opcjonalne ukryte koszty pracy; suwak dodatkowego zysku rocznego (wydajność i braki).
 - **Podatek:** ulga na robotyzację (50% KUP orientacyjnie), stawka CIT, udział kosztu kwalifikowanego, amortyzacja liniowa rocznie.
 
@@ -62,6 +62,8 @@ Wymagania: Python 3 (biblioteka standardowa) oraz Node.js do testów logiki (`no
 
 **Przepływ pieniężny vs wynik księgowy:** przepływ uwzględnia całe raty (kapitał + odsetki). Wynik księgowy: `S_rok − amortyzacja − odsetki − podatek + ulga` (kapitał raty nie jest kosztem podatkowym; amortyzacja jest kosztem, ale nie wypływem).
 
+**Okres zwrotu (trwały):** pierwszy miesiąc `m` (0–60), w którym skumulowany przepływ gotówkowy jest ≥ 0 **i pozostaje ≥ 0 do końca** horyzontu 60 miesięcy. Przy wysokiej wartości wykupu na końcu leasingu saldo może po przejściowym „wyjściu na zero” znów spaść poniżej zera — wtedy nie uznajemy zwrotu. Gdy CAPEX = 0 i korzyść miesięczna jest dodatnia → zwrot w miesiącu 0. Gdy korzyść ≤ 0 przy nakładzie &gt; 0 → brak zwrotu z uzasadnieniem. Jeśli żaden miesiąc `m` nie spełnia warunku trwałości → komunikat „Brak zwrotu w horyzoncie 5 lat”.
+
 ## Scenariusze
 
 | Klucz | Mnożnik korzyści |
@@ -84,7 +86,7 @@ Moduł `buildCsv` generuje plik UTF-8 z BOM, separatorem `;` i przecinkiem dzies
 
 ## Druk
 
-Przycisk „Drukuj kartę decyzyjną” wywołuje `window.print()`. Arkusz `@media print` ukrywa formularz i pokazuje KPI, scenariusze, wykres i tabelę roczną na jednej stronie A4 wraz z datą i stopką.
+Przycisk „Drukuj kartę decyzyjną” wywołuje `window.print()`. Arkusz `@media print` ukrywa formularz i pokazuje KPI, scenariusze, wykres i tabelę roczną na jednej stronie A4 wraz z datą i stopką. Przy nieaktualnych lub błędnych danych (walidacja nie przechodzi) na wydruku **nie** pojawiają się stare wyniki — widoczny jest komunikat o konieczności poprawy danych. Zdarzenia `beforeprint` / `afterprint` ponawiają walidację i ustawiają datę wygenerowania także przy druku systemowym (np. Ctrl+P).
 
 ## Testy
 

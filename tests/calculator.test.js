@@ -154,11 +154,51 @@ describe('pozostałe przypadki', () => {
     assert.equal(bad.ok, false);
     const frac = Engine.validateInputs(refInput({ leasingMonths: 0.4 }));
     assert.equal(frac.ok, false);
+    const overHorizon = Engine.validateInputs(refInput({ leasingMonths: 61 }));
+    assert.equal(overHorizon.ok, false);
+    assert.ok(overHorizon.errors.some((e) => e.includes('60')));
     const sumPct = Engine.validateInputs(
       refInput({ leasingDownPaymentPercent: 60, residualValuePercent: 50 })
     );
     assert.equal(sumPct.ok, false);
     assert.ok(sumPct.errors.some((e) => e.includes('100%')));
+  });
+
+  it('wysoki wykup — przejściowe przejście przez zero bez trwałego zwrotu', () => {
+    const v = Engine.validateInputs(
+      refInput({
+        capexNetPln: 100_000,
+        financing: 'leasing',
+        leasingDownPaymentPercent: 10,
+        residualValuePercent: 80,
+        leasingMonths: 60,
+        annualFinancingCostPercent: 0,
+        taxRateMode: 'custom',
+        customTaxRatePercent: 0,
+        robotizationReliefEnabled: false,
+        includeHiddenLaborCosts: false,
+        additionalAnnualGainPln: 12_000,
+        annualServiceAndEnergyPln: 0,
+        shifts: 1,
+        operatorsPerShift: 1,
+        monthlyEmployerCostPln: 0,
+      })
+    );
+    assert.equal(v.ok, true);
+    const s = Engine.buildMonthlySeries(v.value);
+    assertNear(s.monthlyBenefitBeforeTax, 1000, 0);
+    let cum = s.cf[0];
+    let firstCrossing = null;
+    for (let m = 1; m <= Engine.HORIZON_MONTHS; m++) {
+      const prev = cum;
+      cum += s.cf[m];
+      if (prev < 0 && cum >= 0 && firstCrossing == null) firstCrossing = m;
+    }
+    assert.ok(firstCrossing != null && firstCrossing >= 12 && firstCrossing <= 14, 'przejściowe przejście przez zero ok. mies. 12–14');
+    assert.ok(Engine.cumulativeAtMonth(s, 60) < 0);
+    const pb = Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax);
+    assert.equal(pb.month, null);
+    assert.match(pb.label, /Brak zwrotu w horyzoncie 5 lat/);
   });
 
   it('leasing — spłata kapitału i wykup = kwota finansowana; przy r=0 odsetki = 0', () => {
@@ -209,19 +249,26 @@ describe('pozostałe przypadki', () => {
     const pb = Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax);
     assert.notEqual(pb.month, 0);
     let cum = s.cf[0];
-    let everBelow = cum < 0;
-    let expectedMonth = null;
+    const cumulative = [cum];
     for (let m = 1; m <= Engine.HORIZON_MONTHS; m++) {
-      const prev = cum;
       cum += s.cf[m];
-      if (cum < 0) everBelow = true;
-      if (prev < 0 && cum >= 0) {
+      cumulative[m] = cum;
+    }
+    let expectedMonth = null;
+    for (let m = 0; m <= Engine.HORIZON_MONTHS; m++) {
+      let staysNonNeg = true;
+      for (let k = m; k <= Engine.HORIZON_MONTHS; k++) {
+        if (cumulative[k] < 0) {
+          staysNonNeg = false;
+          break;
+        }
+      }
+      if (staysNonNeg) {
         expectedMonth = m;
         break;
       }
     }
-    if (s.cf[0] === 0 && !everBelow) expectedMonth = 0;
-    assert.ok(everBelow, 'przepływ powinien zejść poniżej zera');
+    assert.ok(cumulative.some((c) => c < 0), 'przepływ powinien zejść poniżej zera');
     assert.equal(pb.month, expectedMonth);
     assert.notEqual(pb.month, 0);
   });

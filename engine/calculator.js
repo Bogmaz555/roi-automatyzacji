@@ -68,8 +68,13 @@
       ) {
         errors.push('Suma wpłaty własnej i wartości wykupu nie może przekraczać 100% wartości CAPEX.');
       }
-      if (!Number.isFinite(leasingMonths) || leasingMonths < 1 || !Number.isInteger(leasingMonths)) {
-        errors.push('Okres leasingu musi być liczbą całkowitą co najmniej 1 (w miesiącach).');
+      if (
+        !Number.isFinite(leasingMonths) ||
+        leasingMonths < 1 ||
+        leasingMonths > HORIZON_MONTHS ||
+        !Number.isInteger(leasingMonths)
+      ) {
+        errors.push('Okres leasingu musi być liczbą całkowitą od 1 do 60 miesięcy (horyzont analizy).');
       }
       if (!Number.isFinite(annualFinancingCostPercent) || annualFinancingCostPercent < 0) {
         errors.push('Roczny koszt finansowania musi być liczbą nieujemną.');
@@ -306,19 +311,27 @@
       return { month: 0, label: '0' };
     }
 
+    const cumulative = [];
     let cum = series.cf[0];
-    let everBelowZero = cum < 0;
+    cumulative[0] = cum;
     for (let m = 1; m <= HORIZON_MONTHS; m++) {
-      const prev = cum;
       cum += series.cf[m];
-      if (cum < 0) everBelowZero = true;
-      if (prev < 0 && cum >= 0) {
+      cumulative[m] = cum;
+    }
+
+    for (let m = 0; m <= HORIZON_MONTHS; m++) {
+      let staysNonNeg = true;
+      for (let k = m; k <= HORIZON_MONTHS; k++) {
+        if (cumulative[k] < 0) {
+          staysNonNeg = false;
+          break;
+        }
+      }
+      if (staysNonNeg) {
         return { month: m, label: String(m) };
       }
     }
-    if (series.cf[0] === 0 && !everBelowZero && monthlyBenefit > 0) {
-      return { month: 0, label: '0' };
-    }
+
     return { month: null, label: 'Brak zwrotu w horyzoncie 5 lat' };
   }
 
