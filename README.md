@@ -32,7 +32,21 @@ Wymagania: Python 3 (biblioteka standardowa) oraz Node.js do testów logiki (`no
 - **Inwestycja:** CAPEX netto, roczny koszt serwisu i energii.
 - **Finansowanie:** gotówka lub leasing finansowy (wpłata własna %, okres **1–60 miesięcy** — zgodnie z pięcioletnim horyzontem analizy, roczny koszt finansowania %, wykup %).
 - **Korzyści:** opcjonalne ukryte koszty pracy; suwak dodatkowego zysku rocznego (wydajność i braki).
-- **Podatek:** ulga na robotyzację (50% KUP orientacyjnie), stawka CIT, udział kosztu kwalifikowanego, amortyzacja liniowa rocznie.
+- **Podatek:** stawka CIT, udział kosztu kwalifikowanego, amortyzacja liniowa rocznie oraz opcjonalna ulga na robotyzację (50% KUP orientacyjnie) — patrz sekcja „Ulga na robotyzację”.
+- **Limity wejść:** CAPEX, serwis i energia oraz dodatkowy zysk — do 1 000 000 000 zł; koszt etatu do 1 000 000 zł/mies.; operatorzy na zmianę do 1000; koszt finansowania do 100%. Chronią przed przepełnieniem i utratą precyzji.
+
+## Ulga na robotyzację
+
+- Domyślnie **wyłączona** (ostrożny wariant bazowy); włączasz ją przełącznikiem „Ulga na robotyzację”.
+- Po włączeniu pojawiają się pola **Miesiąc rozpoczęcia inwestycji** (`investmentStartMonth`, 1–12) i **Rok rozpoczęcia inwestycji** (`investmentStartYear`, domyślnie styczeń 2027, wartości z `config.json`).
+- Ulga jest naliczana miesięcznie od miesiąca startu **tylko do grudnia 2036 r. włącznie**. Ustawa z 22 października 2026 r. (Dz.U. 2026 poz. 1541) przedłużyła ulgę na koszty poniesione do końca 2036 r. (w CIT — do końca roku podatkowego rozpoczętego w 2036 r.); model to upraszcza do granicy miesięcznej.
+- Liczba miesięcy, za które naliczono ulgę (0–60), jest widoczna w interfejsie, w podsumowaniu założeń na wydruku i w eksporcie CSV.
+- **Wyniki są orientacyjne.** Możliwość skorzystania z ulgi, termin i kwalifikację kosztów zawsze potwierdź z księgowością lub doradcą podatkowym; kalkulator nie jest doradztwem podatkowym.
+- Przepływ pieniężny (wpływy i wypływy, w tym całe raty leasingu) to co innego niż wynik księgowy (amortyzacja i odsetki jako koszt, bez spłaty kapitału); ulga wpływa na oba, ale w praktyce jest rozliczana w zeznaniu rocznym, a model rozkłada ją miesięcznie.
+
+## Precyzja obliczeń
+
+Wszystkie sumy skumulowane i roczne używają sumowania kompensowanego (Neumaier). Szum zmiennoprzecinkowy jest zerowany tolerancją zależną od skali przepływów (`suma |przepływów| × Number.EPSILON × 64`), z twardym limitem 0,001 zł — wartości rzeczywistego niedoboru (np. 0,01 zł lub 1 zł) nie są maskowane. Jedna wspólna seria skumulowana zasila KPI, wykres, tabele, CSV i okres zwrotu. Składniki wyniku księgowego są agregowane w pełnej precyzji i zaokrąglane dopiero w wyniku rocznym.
 
 ## Wzory (skrót)
 
@@ -51,7 +65,7 @@ Wymagania: Python 3 (biblioteka standardowa) oraz Node.js do testów logiki (`no
 
 **Amortyzacja:** miesięczny plan `DEP_M = CAPEX × stawka / 12`, w miesiącu k: `max(0, min(DEP_M, CAPEX − DEP_M×(k−1)))`.
 
-**Ulga (miesiąc k):** `0,5 × udział_kwalifikowany × odpis_k × CIT` (gdy włączona).
+**Ulga (miesiąc k):** `0,5 × udział_kwalifikowany × odpis_k × CIT` (gdy włączona i miesiąc k przypada nie później niż grudzień 2036).
 
 **Gotówka:** `cf[0] = −CAPEX`, `cf[m] = S − CIT×(S − odpis_m) + ulga_m`.
 
@@ -78,7 +92,7 @@ Mnożnik dotyczy wyłącznie dodatnich składników korzyści (oszczędność pr
 
 Po uruchomieniu kalkulatora z domyślnymi ustawieniami z `config.json` (2 zmiany, ukryte koszty włączone) suwak **dodatkowego zysku rocznego** startuje na **65 750 zł/rok** — wtedy korzyść miesięczna przed CIT wynosi ok. **24 597 zł** (zgodnie z przykładem modelowym). Możesz przesunąć suwak, aby sprawdzić własne założenia; testy Node weryfikują te same liczby programowo.
 
-Dla **1 zmiany** analogiczna korzyść ok. **11 757 zł/mies.** wymaga suwaka ok. **32 875 zł/rok** przy serwisie 19 500 zł (zmień liczbę zmian i koszt serwisu w formularzu).
+Dla **1 zmiany** analogiczna korzyść ok. **11 757 zł/mies.** wymaga suwaka ok. **32 875 zł/rok** (suwak ma krok 25 zł, więc tę wartość można ustawić) przy serwisie 19 500 zł (zmień liczbę zmian i koszt serwisu w formularzu).
 
 ## Eksport CSV
 

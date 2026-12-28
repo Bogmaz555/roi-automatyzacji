@@ -14,7 +14,9 @@
     "annualServiceAndEnergyPln": 26000,
     "includeHiddenLaborCosts": true,
     "additionalAnnualGainPln": 65750,
-    "robotizationReliefEnabled": true,
+    "robotizationReliefEnabled": false,
+    "investmentStartYear": 2027,
+    "investmentStartMonth": 1,
     "taxRatePercent": 19,
     "taxRateMode": "cit19",
     "customTaxRatePercent": 19,
@@ -40,9 +42,9 @@
     }
   },
   "footer": {
-    "disclaimer": "Przykład modelowy, nie oferta ani doradztwo podatkowe. Wyniki zależą od przyjętych założeń. Ulga na robotyzację (symulacja orientacyjna) i skutki podatkowe wymagają weryfikacji z księgowością lub doradcą podatkowym — możliwość skorzystania z ulgi zależy od okresu obowiązywania przepisów i kwalifikacji kosztów.",
-    "reliefNote": "Ulga na robotyzację w kalkulatorze ma charakter symulacji orientacyjnej; w praktyce jest rozliczana w zeznaniu rocznym (model rozkłada ją miesięcznie). Aktualność przepisów i kwalifikację kosztów należy potwierdzić z doradcą podatkowym.",
+    "disclaimer": "Przykład modelowy, nie oferta ani doradztwo podatkowe. Wyniki zależą od przyjętych założeń. Ulga na robotyzację (symulacja orientacyjna, domyślnie wyłączona) i skutki podatkowe wymagają weryfikacji z księgowością lub doradcą podatkowym — możliwość skorzystania z ulgi zależy od okresu obowiązywania przepisów i kwalifikacji kosztów.",
+    "reliefNote": "Ulga na robotyzację w kalkulatorze ma charakter symulacji orientacyjnej: ustawa z 22 października 2026 r. (Dz.U. 2026 poz. 1541) przedłużyła ją na koszty poniesione do końca 2036 r., a model uproszczono — nalicza ulgę miesięcznie tylko do grudnia 2036 r. włącznie, licząc od podanego miesiąca rozpoczęcia inwestycji. W praktyce ulga jest rozliczana w zeznaniu rocznym. Aktualność przepisów, termin i kwalifikację kosztów należy potwierdzić z księgowością lub doradcą podatkowym.",
     "vatNote": "Przepływy pieniężne są netto (bez VAT). W leasingu finansowym VAT od rat jest zwykle płatny z góry — nie uwzględniamy go w przepływach.",
-    "taxShieldNote": "Model zakłada, że firma ma inne dochody podatkowe i tarcza podatkowa działa na bieżąco; miesięczny podatek może być ujemny (oszczędność podatkowa)."
+    "taxShieldNote": "Model zakłada, że firma ma inne dochody podatkowe i tarcza podatkowa działa na bieżąco; miesięczny podatek może być ujemny (oszczędność podatkowa). Przepływ pieniężny (wpływy i wypływy) to co innego niż wynik księgowy (amortyzacja i odsetki jako koszt, bez spłaty kapitału)."
   }
 }

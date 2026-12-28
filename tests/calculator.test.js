@@ -428,3 +428,173 @@ describe('pozostałe przypadki', () => {
     assert.notEqual(y1.cashFlow, y1.accountingResult);
   });
 });
+
+// --- Skala, szum zmiennoprzecinkowy i spójność serii skumulowanej ---
+
+function cashZeroTaxInput(capex, annualGain, overrides = {}) {
+  return refInput({
+    capexNetPln: capex,
+    financing: 'cash',
+    taxRateMode: 'custom',
+    customTaxRatePercent: 0,
+    robotizationReliefEnabled: false,
+    includeHiddenLaborCosts: false,
+    additionalAnnualGainPln: annualGain,
+    annualServiceAndEnergyPln: 0,
+    shifts: 1,
+    operatorsPerShift: 1,
+    monthlyEmployerCostPln: 0,
+    ...overrides,
+  });
+}
+
+describe('tolerancja zależna od skali', () => {
+  for (const capex of [650_000, 1_700_000, 10_000_000, 123_456_789]) {
+    it(`gotówka CIT 0%, CAPEX ${capex}: zwrot dokładnie w miesiącu 60, saldo 0`, () => {
+      const v = Engine.validateInputs(cashZeroTaxInput(capex, capex / 5));
+      assert.equal(v.ok, true, JSON.stringify(v.errors));
+      const s = Engine.buildMonthlySeries(v.value);
+      assert.equal(Engine.cumulativeAtMonth(s, 60), 0);
+      assert.equal(Engine.paybackMonth(s, capex, s.monthlyBenefitBeforeTax).month, 60);
+    });
+
+    it(`CAPEX ${capex}: niedobór 1 zł i 0,01 zł nie jest maskowany`, () => {
+      for (const shortfall of [1, 0.01]) {
+        const v = Engine.validateInputs(cashZeroTaxInput(capex, capex / 5 - shortfall / 5));
+        const s = Engine.buildMonthlySeries(v.value);
+        const cum60 = Engine.cumulativeAtMonth(s, 60);
+        assertNear(cum60, -shortfall, 0.0005, `niedobór ${shortfall}`);
+        const pb = Engine.paybackMonth(s, capex, s.monthlyBenefitBeforeTax);
+        assert.equal(pb.month, null, `niedobór ${shortfall} zł: brak zwrotu`);
+      }
+    });
+  }
+
+  it('przypadek z recenzji: CAPEX 1 700 000 i 340 000 zł/rok → zwrot w 60 mies.', () => {
+    const v = Engine.validateInputs(cashZeroTaxInput(1_700_000, 340_000));
+    const s = Engine.buildMonthlySeries(v.value);
+    assert.equal(s.cumulative[60], 0);
+    assert.equal(Engine.paybackMonth(s, 1_700_000, s.monthlyBenefitBeforeTax).month, 60);
+  });
+
+  it('tolerancja jest mniejsza niż 1 grosz nawet dla bardzo dużych skal', () => {
+    assert.ok(Engine.floatTolerance([1e9, -1e9, 1e9, 1e9, 1e9]) < 0.01);
+    assert.ok(Engine.floatTolerance(new Array(61).fill(1e12)) < 0.01);
+  });
+
+  it('sumowanie Neumaiera jest dokładniejsze niż naiwne', () => {
+    assert.equal(Engine.neumaierSum([1e16, 1, -1e16, 1, 1]), 3);
+  });
+
+  it('jedna seria skumulowana: KPI, wykres, tabela miesięczna i tabela roczna są spójne', () => {
+    const v = Engine.validateInputs(refInput({ financing: 'cash', robotizationReliefEnabled: true }));
+    const r = Engine.fullCalculation(v.value, config);
+    const s = r.base.series;
+    const pts = r.chartPoints.find((c) => c.key === 'base').points;
+    for (let m = 0; m <= 60; m++) {
+      assert.equal(pts[m].cumulative, s.cumulative[m]);
+      assert.equal(Engine.cumulativeAtMonth(s, m), s.cumulative[m]);
+      if (m >= 1) assert.equal(s.months[m - 1].cumulativeCashFlow, s.cumulative[m]);
+    }
+    assert.equal(r.base.cumulative5Years, s.cumulative[60]);
+    let running = r.annualTable[0].cashFlow;
+    for (let y = 1; y <= 5; y++) running += r.annualTable[y].cashFlow;
+    assertNear(running, s.cumulative[60], 0.06);
+  });
+});
+
+describe('limity wejść pieniężnych', () => {
+  it('odrzuca nierealne kwoty', () => {
+    assert.equal(Engine.validateInputs(refInput({ capexNetPln: 2e9 })).ok, false);
+    assert.equal(Engine.validateInputs(refInput({ capexNetPln: 1e9 })).ok, true);
+    assert.equal(Engine.validateInputs(refInput({ annualServiceAndEnergyPln: 2e9 })).ok, false);
+    assert.equal(Engine.validateInputs(refInput({ additionalAnnualGainPln: 2e9 })).ok, false);
+    assert.equal(Engine.validateInputs(refInput({ monthlyEmployerCostPln: 5e6 })).ok, false);
+    assert.equal(Engine.validateInputs(refInput({ operatorsPerShift: 100000 })).ok, false);
+    assert.equal(Engine.validateInputs(refInput({ annualFinancingCostPercent: 1e6 })).ok, false);
+  });
+
+  it('wynik przy maksymalnych wartościach jest skończony', () => {
+    const v = Engine.validateInputs(
+      refInput({ capexNetPln: 1e9, additionalAnnualGainPln: 1e9, monthlyEmployerCostPln: 1e6, operatorsPerShift: 1000 })
+    );
+    assert.equal(v.ok, true);
+    const r = Engine.fullCalculation(v.value, config);
+    assert.ok(Number.isFinite(r.base.cumulative5Years));
+  });
+});
+
+describe('ulga na robotyzację — okres naliczania', () => {
+  const relief = (o) => refInput({ financing: 'cash', robotizationReliefEnabled: true, ...o });
+
+  it('domyślnie wyłączona, start styczeń 2027', () => {
+    assert.equal(config.defaults.robotizationReliefEnabled, false);
+    assert.equal(config.defaults.investmentStartYear, 2027);
+    assert.equal(config.defaults.investmentStartMonth, 1);
+    const r = Engine.fullCalculation(Engine.validateInputs(refInput()).value, config);
+    assert.equal(r.base.reliefMonths, 0);
+    assert.ok(r.base.series.months.every((m) => m.relief === 0));
+  });
+
+  it('start styczeń 2027 → wszystkie 60 miesięcy', () => {
+    const v = Engine.validateInputs(relief({ investmentStartYear: 2027, investmentStartMonth: 1 }));
+    assert.equal(Engine.buildMonthlySeries(v.value).reliefMonths, 60);
+  });
+
+  it('start lipiec 2033 → ulga tylko do grudnia 2036 (42 mies.)', () => {
+    const v = Engine.validateInputs(relief({ investmentStartYear: 2033, investmentStartMonth: 7 }));
+    const s = Engine.buildMonthlySeries(v.value);
+    assert.equal(s.reliefMonths, 42);
+    assert.ok(s.months[41].relief > 0, 'mies. 42 = grudzień 2036');
+    assert.equal(s.months[42].relief, 0, 'mies. 43 = styczeń 2037');
+    assert.equal(s.months[59].relief, 0);
+  });
+
+  it('start grudzień 2036 → 1 miesiąc; styczeń 2037 → 0', () => {
+    const a = Engine.validateInputs(relief({ investmentStartYear: 2036, investmentStartMonth: 12 }));
+    assert.equal(Engine.buildMonthlySeries(a.value).reliefMonths, 1);
+    const b = Engine.validateInputs(relief({ investmentStartYear: 2037, investmentStartMonth: 1 }));
+    assert.equal(Engine.buildMonthlySeries(b.value).reliefMonths, 0);
+  });
+
+  it('walidacja daty startu (tylko gdy ulga włączona)', () => {
+    assert.equal(Engine.validateInputs(relief({ investmentStartMonth: 13 })).ok, false);
+    assert.equal(Engine.validateInputs(relief({ investmentStartYear: 1999 })).ok, false);
+    assert.equal(Engine.validateInputs(relief({ investmentStartYear: '' })).ok, false);
+    assert.equal(
+      Engine.validateInputs(refInput({ robotizationReliefEnabled: false, investmentStartMonth: 13 })).ok,
+      true
+    );
+  });
+
+  it('liczba miesięcy ulgi trafia do CSV', () => {
+    const v = Engine.validateInputs(relief({ investmentStartYear: 2033, investmentStartMonth: 7 }));
+    const csv = Engine.buildCsv(Engine.fullCalculation(v.value, config));
+    assert.ok(csv.includes('Ulga naliczana przez miesięcy (z 60);42'));
+    assert.ok(csv.includes('Start inwestycji (rok-miesiąc);2033-07'));
+    const off = Engine.buildCsv(Engine.fullCalculation(Engine.validateInputs(refInput()).value, config));
+    assert.ok(off.includes('Ulga naliczana przez miesięcy (z 60);0'));
+  });
+});
+
+describe('wynik księgowy w pełnej precyzji', () => {
+  it('roczny wynik księgowy = suma niezaokrąglonych składników, zaokrąglona raz', () => {
+    const v = Engine.validateInputs(refInput({ financing: 'leasing', robotizationReliefEnabled: true }));
+    const s = Engine.buildMonthlySeries(v.value);
+    const table = Engine.annualTable(s);
+    for (let y = 1; y <= 5; y++) {
+      const parts = [];
+      for (let m = (y - 1) * 12 + 1; m <= y * 12; m++) {
+        const r = s.raw[m - 1];
+        parts.push(s.months[m - 1].benefitBeforeTax - r.depreciation - r.interest - r.tax + r.relief);
+      }
+      assert.equal(table[y].accountingResult, Engine.roundMoney(Engine.neumaierSum(parts)));
+    }
+  });
+
+  it('suwak dodatkowego zysku w UI ma krok umożliwiający 32875', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
+    const m = html.match(/name="additionalAnnualGainPln"[^>]*step="(\d+)"/);
+    assert.ok(m && 32875 % Number(m[1]) === 0, 'krok suwaka musi dzielić 32875');
+  });
+});

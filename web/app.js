@@ -95,6 +95,8 @@
       includeHiddenLaborCosts: fd.get('includeHiddenLaborCosts') === 'on',
       additionalAnnualGainPln: fd.get('additionalAnnualGainPln'),
       robotizationReliefEnabled: fd.get('robotizationReliefEnabled') === 'on',
+      investmentStartYear: fd.get('investmentStartYear'),
+      investmentStartMonth: fd.get('investmentStartMonth'),
       taxRateMode: mode,
       customTaxRatePercent: fd.get('customTaxRatePercent'),
       qualifiedCostSharePercent: fd.get('qualifiedCostSharePercent'),
@@ -244,7 +246,28 @@
       .join('');
   }
 
-  function renderAssumptions(input) {
+  const MONTH_NAMES = [
+    'styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec',
+    'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień',
+  ];
+
+  function reliefSummaryText(input, reliefMonths) {
+    if (!input.robotizationReliefEnabled) return 'Wyłączona (0 z 60 mies.)';
+    return (
+      'Włączona — naliczana przez ' + reliefMonths + ' z 60 mies. (start: ' +
+      MONTH_NAMES[input.investmentStartMonth - 1] + ' ' + input.investmentStartYear +
+      ', do grudnia ' + RoiEngine.RELIEF_LAST_YEAR + ' r.)'
+    );
+  }
+
+  function renderReliefNote(input, reliefMonths) {
+    const note = document.getElementById('relief-months-note');
+    note.textContent = input.robotizationReliefEnabled
+      ? 'Ulga naliczana przez ' + reliefMonths + ' z 60 mies. horyzontu (do grudnia ' + RoiEngine.RELIEF_LAST_YEAR + ' r.).'
+      : '';
+  }
+
+  function renderAssumptions(input, reliefMonths) {
     const dl = document.getElementById('assumptions-summary');
     const fin =
       input.financing === 'cash'
@@ -266,7 +289,7 @@
       ['Serwis i energia / rok', plnFmt.format(input.annualServiceAndEnergyPln)],
       ['Ukryte koszty pracy', input.includeHiddenLaborCosts ? 'Tak' : 'Nie'],
       ['Dodatkowy zysk roczny', plnFmt.format(input.additionalAnnualGainPln)],
-      ['Ulga na robotyzację', input.robotizationReliefEnabled ? 'Tak' : 'Nie'],
+      ['Ulga na robotyzację', reliefSummaryText(input, reliefMonths)],
       ['CIT', pctFmt.format(input.taxRatePercent) + '\u00a0%'],
       ['Amortyzacja rocznie', pctFmt.format(input.linearDepreciationRatePercent) + '\u00a0%'],
       ['Udział KUP (ulga)', pctFmt.format(input.qualifiedCostSharePercent) + '\u00a0%'],
@@ -439,7 +462,8 @@
       renderKpis(base, validated.value);
       renderScenarioTable(lastResult);
       renderAnnualTable(lastResult.annualTable);
-      renderAssumptions(validated.value);
+      renderAssumptions(validated.value, base.reliefMonths);
+      renderReliefNote(validated.value, base.reliefMonths);
       renderChart(lastResult.chartPoints, base.payback.month);
       renderCumulativeMilestones(base.series);
       return true;
@@ -459,6 +483,10 @@
 
   function toggleTax() {
     customTaxRow.hidden = taxMode.value !== 'custom';
+  }
+
+  function toggleRelief() {
+    document.getElementById('relief-period-fields').hidden = !form.robotizationReliefEnabled.checked;
   }
 
   function applyDefaults(cfg) {
@@ -484,6 +512,9 @@
     gainRange.value = d.additionalAnnualGainPln;
     gainOutput.textContent = plnFmt.format(d.additionalAnnualGainPln);
     form.robotizationReliefEnabled.checked = d.robotizationReliefEnabled;
+    form.investmentStartYear.value = d.investmentStartYear;
+    form.investmentStartMonth.value = String(d.investmentStartMonth);
+    toggleRelief();
     form.taxRateMode.value = d.taxRateMode || 'cit19';
     form.customTaxRatePercent.value = d.customTaxRatePercent;
     form.qualifiedCostSharePercent.value = d.qualifiedCostSharePercent;
@@ -498,6 +529,7 @@
     recalc();
   });
   form.addEventListener('change', () => {
+    toggleRelief();
     toggleLeasing();
     toggleTax();
     recalc();

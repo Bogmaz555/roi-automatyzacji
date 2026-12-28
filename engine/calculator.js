@@ -13,16 +13,56 @@
 
   const HORIZON_MONTHS = 60;
 
-  /** Tylko tolerancja błędu zmiennoprzecinkowego — nie maskuje rzeczywistego niedoboru groszowego. */
-  const BALANCE_EPS = 1e-9;
+  /** Ostatni miesiąc kalendarzowy, za który naliczana jest ulga (grudzień 2036). */
+  const RELIEF_LAST_YEAR = 2036;
+  const RELIEF_LAST_MONTH = 12;
+  const RELIEF_MIN_START_YEAR = 2025;
+  const RELIEF_MAX_START_YEAR = 2045;
+
+  /** Górne limity wejść pieniężnych (ochrona przed przepełnieniem i utratą precyzji). */
+  const MAX_CAPEX_PLN = 1e9;
+  const MAX_ANNUAL_PLN = 1e9;
+  const MAX_MONTHLY_COST_PLN = 1e6;
+  const MAX_OPERATORS_PER_SHIFT = 1000;
+  const MAX_FINANCING_COST_PERCENT = 100;
+
+  /** Mnożnik tolerancji względem Number.EPSILON × suma |przepływów| (błąd FP, nie niedobór). */
+  const FP_TOLERANCE_FACTOR = 64;
+  /** Twardy limit tolerancji — wyraźnie mniejszy niż 1 grosz (0,01 zł). */
+  const MAX_FP_TOLERANCE = 0.001;
 
   function roundMoney(n) {
     if (!Number.isFinite(n)) return NaN;
-    return Math.round(n * 100) / 100;
+    return Math.round(n * 100) / 100 + 0; // + 0 usuwa „−0”
+  }
+
+  /** Sumowanie kompensowane (Neumaier). */
+  function neumaierSum(values) {
+    let sum = 0;
+    let c = 0;
+    for (const v of values) {
+      const t = sum + v;
+      if (Math.abs(sum) >= Math.abs(v)) c += sum - t + v;
+      else c += v - t + sum;
+      sum = t;
+    }
+    return sum + c;
+  }
+
+  /** Tolerancja błędu zmiennoprzecinkowego zależna od skali wszystkich przepływów. */
+  function floatTolerance(values) {
+    let scale = 0;
+    for (const v of values) scale += Math.abs(v);
+    return Math.min(scale * Number.EPSILON * FP_TOLERANCE_FACTOR, MAX_FP_TOLERANCE);
+  }
+
+  /** Wartość będąca wyłącznie błędem FP (|x| ≤ tol) → dokładnie 0. */
+  function snapToZero(x, tol) {
+    return Math.abs(x) <= tol ? 0 : x + 0;
   }
 
   function balanceIsNonNegative(x) {
-    return x >= -BALANCE_EPS;
+    return x >= 0;
   }
 
   function parseNum(v) {
@@ -34,14 +74,41 @@
     return n;
   }
 
+  /**
+   * Jedna wspólna seria skumulowana (sumowanie kompensowane + normalizacja szumu FP do zera).
+   * Używana przez KPI, wykres, tabele, CSV i okres zwrotu.
+   */
   function buildCumulativeFromCf(cf) {
-    const cumulative = [cf[0]];
-    let cum = cf[0];
-    for (let m = 1; m <= HORIZON_MONTHS; m++) {
-      cum += cf[m];
-      cumulative[m] = cum;
+    const tol = floatTolerance(cf);
+    const cumulative = [];
+    let sum = 0;
+    let c = 0;
+    for (let m = 0; m < cf.length; m++) {
+      const v = cf[m];
+      const t = sum + v;
+      if (Math.abs(sum) >= Math.abs(v)) c += sum - t + v;
+      else c += v - t + sum;
+      sum = t;
+      cumulative[m] = snapToZero(sum + c, tol);
     }
     return cumulative;
+  }
+
+  /** Miesiąc kalendarzowy (rok·12 + miesiąc−1) dla miesiąca modelu m (1 = miesiąc startu inwestycji). */
+  function calendarIndex(input, m) {
+    return input.investmentStartYear * 12 + (input.investmentStartMonth - 1) + (m - 1);
+  }
+
+  function reliefEligibleInMonth(input, m) {
+    return calendarIndex(input, m) <= RELIEF_LAST_YEAR * 12 + (RELIEF_LAST_MONTH - 1);
+  }
+
+  /** Liczba miesięcy (0–60), za które naliczono ulgę. */
+  function countReliefMonths(input) {
+    if (!input.robotizationReliefEnabled || input.capexNetPln <= 0) return 0;
+    let n = 0;
+    for (let m = 1; m <= HORIZON_MONTHS; m++) if (reliefEligibleInMonth(input, m)) n++;
+    return n;
   }
 
   /**
@@ -64,6 +131,8 @@
     const taxRatePercent = parseNum(raw.taxRatePercent);
     const qualifiedCostSharePercent = parseNum(raw.qualifiedCostSharePercent);
     const linearDepreciationRatePercent = parseNum(raw.linearDepreciationRatePercent);
+    const investmentStartYear = parseNum(raw.investmentStartYear);
+    const investmentStartMonth = parseNum(raw.investmentStartMonth);
 
     const financingRaw = raw.financing;
     /** @type {'cash' | 'leasing' | null} */
@@ -78,11 +147,14 @@
     if (
       !Number.isFinite(operatorsPerShift) ||
       operatorsPerShift <= 0 ||
+      operatorsPerShift > MAX_OPERATORS_PER_SHIFT ||
       !Number.isInteger(operatorsPerShift)
     ) {
-      errors.push('Liczba operatorów na zmianę musi być liczbą całkowitą większą od zera.');
+      errors.push('Liczba operatorów na zmianę musi być liczbą całkowitą od 1 do ' + MAX_OPERATORS_PER_SHIFT + '.');
     }
-    if (!Number.isFinite(monthlyEmployerCostPln) || monthlyEmployerCostPln < 0) errors.push('Koszt etatu musi być liczbą nieujemną.');
+    if (!Number.isFinite(monthlyEmployerCostPln) || monthlyEmployerCostPln < 0 || monthlyEmployerCostPln > MAX_MONTHLY_COST_PLN) {
+      errors.push('Koszt etatu musi być liczbą od 0 do 1 000 000 zł miesięcznie.');
+    }
     if (
       !Number.isFinite(workingDaysPerYear) ||
       workingDaysPerYear < 1 ||
@@ -91,7 +163,9 @@
     ) {
       errors.push('Liczba dni roboczych w roku musi być liczbą całkowitą od 1 do 366.');
     }
-    if (!Number.isFinite(capexNetPln) || capexNetPln < 0) errors.push('CAPEX musi być liczbą nieujemną.');
+    if (!Number.isFinite(capexNetPln) || capexNetPln < 0 || capexNetPln > MAX_CAPEX_PLN) {
+      errors.push('CAPEX musi być liczbą od 0 do 1 000 000 000 zł.');
+    }
     if (financing === 'leasing') {
       if (!Number.isFinite(leasingDownPaymentPercent) || leasingDownPaymentPercent < 0 || leasingDownPaymentPercent > 100) {
         errors.push('Wpłata własna leasingu musi być od 0% do 100%.');
@@ -114,15 +188,37 @@
       ) {
         errors.push('Okres leasingu musi być liczbą całkowitą od 1 do 60 miesięcy (horyzont analizy).');
       }
-      if (!Number.isFinite(annualFinancingCostPercent) || annualFinancingCostPercent < 0) {
-        errors.push('Roczny koszt finansowania musi być liczbą nieujemną.');
+      if (
+        !Number.isFinite(annualFinancingCostPercent) ||
+        annualFinancingCostPercent < 0 ||
+        annualFinancingCostPercent > MAX_FINANCING_COST_PERCENT
+      ) {
+        errors.push('Roczny koszt finansowania musi być od 0% do 100%.');
       }
     }
-    if (!Number.isFinite(annualServiceAndEnergyPln) || annualServiceAndEnergyPln < 0) errors.push('Roczny koszt serwisu i energii musi być nieujemny.');
+    if (!Number.isFinite(annualServiceAndEnergyPln) || annualServiceAndEnergyPln < 0 || annualServiceAndEnergyPln > MAX_ANNUAL_PLN) {
+      errors.push('Roczny koszt serwisu i energii musi być liczbą od 0 do 1 000 000 000 zł.');
+    }
     if (!Number.isFinite(additionalAnnualGainPln)) {
       errors.push('Dodatkowy zysk roczny musi być liczbą.');
     } else if (additionalAnnualGainPln < 0) {
       errors.push('Dodatkowy zysk roczny nie może być ujemny (obniż korzyść suwakiem tylko w dół do zera).');
+    } else if (additionalAnnualGainPln > MAX_ANNUAL_PLN) {
+      errors.push('Dodatkowy zysk roczny nie może przekraczać 1 000 000 000 zł.');
+    }
+    if (
+      robotizationReliefEnabled &&
+      (!Number.isInteger(investmentStartYear) ||
+        investmentStartYear < RELIEF_MIN_START_YEAR ||
+        investmentStartYear > RELIEF_MAX_START_YEAR ||
+        !Number.isInteger(investmentStartMonth) ||
+        investmentStartMonth < 1 ||
+        investmentStartMonth > 12)
+    ) {
+      errors.push(
+        'Rok rozpoczęcia inwestycji musi być z zakresu ' +
+          RELIEF_MIN_START_YEAR + '–' + RELIEF_MAX_START_YEAR + ', a miesiąc od 1 do 12.'
+      );
     }
 
     const taxRateMode =
@@ -174,6 +270,8 @@
         includeHiddenLaborCosts,
         additionalAnnualGainPln,
         robotizationReliefEnabled,
+        investmentStartYear: Number.isFinite(investmentStartYear) ? investmentStartYear : 2027,
+        investmentStartMonth: Number.isFinite(investmentStartMonth) ? investmentStartMonth : 1,
         taxRatePercent: resolvedTaxRatePercent,
         qualifiedCostSharePercent,
         linearDepreciationRatePercent,
@@ -227,6 +325,7 @@
 
   function reliefInMonth(k, input, depK) {
     if (!input.robotizationReliefEnabled || input.capexNetPln <= 0) return 0;
+    if (!reliefEligibleInMonth(input, k)) return 0;
     const cit = input.taxRatePercent / 100;
     const share = input.qualifiedCostSharePercent / 100;
     return 0.5 * share * depK * cit;
@@ -292,10 +391,10 @@
       input.financing === 'cash' ? input.capexNetPln : leasing ? leasing.downPayment : 0;
 
     const months = [];
-    let cumulative = -initialOutlay;
+    /** Składniki wyniku księgowego w pełnej precyzji (bez zaokrągleń). */
+    const raw = [];
 
     const cf = [-initialOutlay];
-    cf[0] = -initialOutlay;
 
     for (let m = 1; m <= HORIZON_MONTHS; m++) {
       const depK = depreciationInMonth(m, input.capexNetPln, input.linearDepreciationRatePercent);
@@ -319,7 +418,7 @@
         netCf = S - paymentK - taxK + reliefK;
       }
 
-      cumulative += netCf;
+      raw.push({ depreciation: depK, interest: interestK, tax: taxK, relief: reliefK });
       months.push({
         month: m,
         benefitBeforeTax: S,
@@ -329,18 +428,24 @@
         tax: roundMoney(taxK),
         relief: roundMoney(reliefK),
         netCashFlow: roundMoney(netCf),
-        cumulativeCashFlow: cumulative,
+        cumulativeCashFlow: 0, // uzupełniane poniżej wspólną serią skumulowaną
         accountingProfit: roundMoney(S - depK - interestK - (taxK - reliefK)),
       });
       cf.push(netCf);
     }
+
+    const cumulative = buildCumulativeFromCf(cf);
+    for (let m = 1; m <= HORIZON_MONTHS; m++) months[m - 1].cumulativeCashFlow = cumulative[m];
 
     return {
       labor,
       leasing,
       initialOutlay,
       months,
+      raw,
       cf,
+      cumulative,
+      reliefMonths: countReliefMonths(input),
       monthlyBenefitBeforeTax: S,
       annualBenefitBeforeTax: labor.annualBenefitBeforeTax,
     };
@@ -355,7 +460,7 @@
       return { month: 0, label: '0' };
     }
 
-    const cumulative = buildCumulativeFromCf(series.cf);
+    const cumulative = series.cumulative;
 
     for (let m = 0; m <= HORIZON_MONTHS; m++) {
       let staysNonNeg = true;
@@ -374,13 +479,12 @@
   }
 
   function firstYearNetCash(series) {
-    let sum = 0;
-    for (let m = 1; m <= 12; m++) sum += series.cf[m];
-    return sum;
+    // Sumowanie kompensowane i ta sama tolerancja skali co we wspólnej serii skumulowanej.
+    return snapToZero(neumaierSum(series.cf.slice(1, 13)), floatTolerance(series.cf));
   }
 
   function cumulativeAtMonth(series, m) {
-    return buildCumulativeFromCf(series.cf)[m];
+    return series.cumulative[m];
   }
 
   function annualTable(series) {
@@ -396,29 +500,40 @@
         });
         continue;
       }
-      let cash = 0;
-      let dep = 0;
-      let interest = 0;
-      let tax = 0;
-      let relief = 0;
-      let Ssum = 0;
+      // Pełna precyzja składników; zaokrąglamy dopiero wynik roczny.
+      const cashParts = [];
+      const dep = [];
+      const interest = [];
+      const tax = [];
+      const relief = [];
+      const sParts = [];
       for (let m = startM; m <= endM; m++) {
-        cash += series.cf[m];
-        const row = series.months[m - 1];
-        dep += row.depreciation;
-        interest += row.interest;
-        tax += row.tax;
-        relief += row.relief;
-        Ssum += row.benefitBeforeTax;
+        cashParts.push(series.cf[m]);
+        const r = series.raw[m - 1];
+        dep.push(r.depreciation);
+        interest.push(r.interest);
+        tax.push(r.tax);
+        relief.push(r.relief);
+        sParts.push(series.months[m - 1].benefitBeforeTax);
       }
-      const S_rok = Ssum;
-      const accounting =
-        S_rok - dep - interest - (tax - relief);
+      const S_rok = neumaierSum(sParts);
+      const depSum = neumaierSum(dep);
+      const interestSum = neumaierSum(interest);
+      const taxSum = neumaierSum(tax);
+      const reliefSum = neumaierSum(relief);
+      const accounting = neumaierSum([S_rok, -depSum, -interestSum, -taxSum, reliefSum]);
+      const tolAcc = floatTolerance([S_rok, depSum, interestSum, taxSum, reliefSum]);
       rows.push({
         year: y,
-        cashFlow: roundMoney(cash),
-        accountingResult: roundMoney(accounting),
-        detail: { S_rok: roundMoney(S_rok), depreciation: roundMoney(dep), interest: roundMoney(interest), tax: roundMoney(tax), relief: roundMoney(relief) },
+        cashFlow: roundMoney(snapToZero(neumaierSum(cashParts), floatTolerance(series.cf))),
+        accountingResult: roundMoney(snapToZero(accounting, tolAcc)),
+        detail: {
+          S_rok: roundMoney(S_rok),
+          depreciation: roundMoney(depSum),
+          interest: roundMoney(interestSum),
+          tax: roundMoney(taxSum),
+          relief: roundMoney(reliefSum),
+        },
       });
     }
     return rows;
@@ -446,6 +561,7 @@
       annualBenefitBeforeTax: series.annualBenefitBeforeTax,
       firstYearNetCash: firstYear,
       cumulative5Years: cum5,
+      reliefMonths: series.reliefMonths,
       roi5Years: roi5,
       initialOutlay: own,
       series,
@@ -473,7 +589,7 @@
   }
 
   function buildChartCumulative(series) {
-    const cumulative = buildCumulativeFromCf(series.cf);
+    const cumulative = series.cumulative;
     const pts = [];
     for (let m = 0; m <= HORIZON_MONTHS; m++) {
       pts.push({ month: m, cumulative: cumulative[m] });
@@ -542,6 +658,10 @@
     pushRow(['Ukryte koszty pracy', i.includeHiddenLaborCosts ? 'Tak' : 'Nie']);
     pushRow(['Dodatkowy zysk roczny PLN', formatPlnNumber(i.additionalAnnualGainPln)]);
     pushRow(['Ulga na robotyzację', i.robotizationReliefEnabled ? 'Tak' : 'Nie']);
+    if (i.robotizationReliefEnabled) {
+      pushRow(['Start inwestycji (rok-miesiąc)', i.investmentStartYear + '-' + String(i.investmentStartMonth).padStart(2, '0')]);
+    }
+    pushRow(['Ulga naliczana przez miesięcy (z 60)', result.base.reliefMonths]);
     pushRow(['Stawka CIT %', formatPlnNumber(i.taxRatePercent)]);
     pushRow(['Stawka amortyzacji rocznie %', formatPlnNumber(i.linearDepreciationRatePercent)]);
     pushRow(['Udział kosztu kwalifikowanego %', formatPlnNumber(i.qualifiedCostSharePercent)]);
@@ -603,6 +723,12 @@
     parseNum,
     balanceIsNonNegative,
     buildCumulativeFromCf,
-    BALANCE_EPS,
+    neumaierSum,
+    floatTolerance,
+    countReliefMonths,
+    RELIEF_LAST_YEAR,
+    RELIEF_LAST_MONTH,
+    MAX_CAPEX_PLN,
+    MAX_ANNUAL_PLN,
   };
 });

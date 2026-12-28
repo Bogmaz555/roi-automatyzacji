@@ -6,7 +6,6 @@ import argparse
 import mimetypes
 import os
 import posixpath
-import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import unquote
 
@@ -70,7 +69,7 @@ class AppHandler(BaseHTTPRequestHandler):
     server_version = "RoiHttpServer/1.0"
 
     def log_message(self, fmt: str, *args) -> None:
-        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+        super().log_message(fmt, *args)
 
     def do_GET(self) -> None:
         full = safe_resolve(self.path)

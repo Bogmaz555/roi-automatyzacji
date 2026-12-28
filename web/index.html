@@ -33,7 +33,7 @@
           </label>
           <label class="field">
             <span>Pełny miesięczny koszt etatu (koszt pracodawcy), zł</span>
-            <input type="number" name="monthlyEmployerCostPln" min="0" step="100" value="8000">
+            <input type="number" name="monthlyEmployerCostPln" min="0" max="1000000" step="100" value="8000">
           </label>
           <label class="field">
             <span>Dni robocze w roku</span>
@@ -45,11 +45,11 @@
           <legend>Inwestycja i eksploatacja</legend>
           <label class="field">
             <span>CAPEX wdrożenia netto, zł</span>
-            <input type="number" name="capexNetPln" min="0" step="1000" value="650000">
+            <input type="number" name="capexNetPln" min="0" max="1000000000" step="1000" value="650000">
           </label>
           <label class="field">
             <span>Roczny koszt serwisu i energii, zł</span>
-            <input type="number" name="annualServiceAndEnergyPln" min="0" step="500" value="26000">
+            <input type="number" name="annualServiceAndEnergyPln" min="0" max="1000000000" step="500" value="26000">
             <small id="service-hint" class="hint"></small>
           </label>
         </fieldset>
@@ -92,7 +92,7 @@
           </label>
           <label class="field">
             <span>Dodatkowy zysk z wydajności i ograniczenia braków, zł/rok</span>
-            <input type="range" name="additionalAnnualGainPln" min="0" max="300000" step="50" value="65750">
+            <input type="range" name="additionalAnnualGainPln" min="0" max="300000" step="25" value="65750">
             <output id="gain-output">65 750 zł</output>
             <small class="hint">Wartość startowa pochodzi z przykładu modelowego (wydajność i ograniczenie braków) — możesz ją zmienić. Oszacuj wpływ linii jako dodatkową korzyść roczną przed podatkiem.</small>
           </label>
@@ -101,11 +101,35 @@
         <fieldset>
           <legend>Podatek i ulga na robotyzację</legend>
           <label class="toggle field">
-            <input type="checkbox" name="robotizationReliefEnabled" checked>
-            <span>Ulga na robotyzację (dodatkowe 50% KUP — symulacja orientacyjna)</span>
+            <input type="checkbox" name="robotizationReliefEnabled">
+            <span>Ulga na robotyzację (dodatkowe 50% KUP — symulacja orientacyjna, domyślnie wyłączona)</span>
           </label>
+          <div id="relief-period-fields" hidden>
+            <label class="field">
+              <span>Miesiąc rozpoczęcia inwestycji</span>
+              <select name="investmentStartMonth">
+                <option value="1">styczeń</option>
+                <option value="2">luty</option>
+                <option value="3">marzec</option>
+                <option value="4">kwiecień</option>
+                <option value="5">maj</option>
+                <option value="6">czerwiec</option>
+                <option value="7">lipiec</option>
+                <option value="8">sierpień</option>
+                <option value="9">wrzesień</option>
+                <option value="10">październik</option>
+                <option value="11">listopad</option>
+                <option value="12">grudzień</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Rok rozpoczęcia inwestycji</span>
+              <input type="number" name="investmentStartYear" min="2025" max="2045" step="1" value="2027">
+              <small id="relief-months-note" class="hint"></small>
+            </label>
+          </div>
           <p class="hint relief-disclaimer">
-            Możliwość skorzystania z ulgi zależy od okresu obowiązywania przepisów i kwalifikacji kosztów — potwierdź to z doradcą podatkowym.
+            Ulga jest naliczana tylko do grudnia 2036 r. włącznie. Możliwość skorzystania z niej zależy od okresu obowiązywania przepisów i kwalifikacji kosztów — potwierdź to z księgowością lub doradcą podatkowym.
           </p>
           <label class="field">
             <span>Stawka podatku</span>
