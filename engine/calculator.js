@@ -103,14 +103,6 @@
     return calendarIndex(input, m) <= RELIEF_LAST_YEAR * 12 + (RELIEF_LAST_MONTH - 1);
   }
 
-  /** Liczba miesięcy (0–60), za które naliczono ulgę. */
-  function countReliefMonths(input) {
-    if (!input.robotizationReliefEnabled || input.capexNetPln <= 0) return 0;
-    let n = 0;
-    for (let m = 1; m <= HORIZON_MONTHS; m++) if (reliefEligibleInMonth(input, m)) n++;
-    return n;
-  }
-
   /**
    * @typedef {Object} CalcInput
    */
@@ -331,6 +323,30 @@
     return 0.5 * share * depK * cit;
   }
 
+  /** Liczba miesięcy (0–60) z faktycznie dodatnią ulgą. */
+  function countReliefMonths(input) {
+    if (!input.robotizationReliefEnabled || input.capexNetPln <= 0) return 0;
+    let n = 0;
+    for (let m = 1; m <= HORIZON_MONTHS; m++) {
+      const depK = depreciationInMonth(m, input.capexNetPln, input.linearDepreciationRatePercent);
+      if (reliefInMonth(m, input, depK) > 0) n++;
+    }
+    return n;
+  }
+
+  /**
+   * Rata annuitetowa leasingu (pełna precyzja). Dla r > 0: log1p/expm1; dla r = 0: liniowa spłata.
+   */
+  function leasingAnnuityPayment(financed, buyout, n, r) {
+    if (financed <= 0 && buyout <= 0) return 0;
+    if (r === 0) return (financed - buyout) / n;
+    const log1pR = Math.log1p(r);
+    const discount = Math.exp(-n * log1pR);
+    const pvBuyout = buyout * discount;
+    const annuityFactor = -Math.expm1(-n * log1pR);
+    return ((financed - pvBuyout) * r) / annuityFactor;
+  }
+
   function leasingSchedule(input) {
     const capex = input.capexNetPln;
     const down = (input.leasingDownPaymentPercent / 100) * capex;
@@ -339,15 +355,7 @@
     const n = input.leasingMonths;
     const r = input.annualFinancingCostPercent / 100 / 12;
 
-    let payment;
-    if (financed <= 0 && buyout <= 0) {
-      payment = 0;
-    } else if (r === 0) {
-      payment = (financed - buyout) / n;
-    } else {
-      const pvBuyout = buyout / Math.pow(1 + r, n);
-      payment = ((financed - pvBuyout) * r) / (1 - Math.pow(1 + r, -n));
-    }
+    const payment = leasingAnnuityPayment(financed, buyout, n, r);
 
     const months = [];
     let balance = financed;
@@ -568,18 +576,49 @@
     };
   }
 
+  function assertFiniteNumber(value, label) {
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+      throw new Error('Nieskończony lub nieprawidłowy wynik obliczeń: ' + label);
+    }
+  }
+
+  function assertScenarioFinite(summary, label) {
+    assertFiniteNumber(summary.monthlyBenefitBeforeTax, label + '.monthlyBenefitBeforeTax');
+    assertFiniteNumber(summary.annualBenefitBeforeTax, label + '.annualBenefitBeforeTax');
+    assertFiniteNumber(summary.firstYearNetCash, label + '.firstYearNetCash');
+    assertFiniteNumber(summary.cumulative5Years, label + '.cumulative5Years');
+    assertFiniteNumber(summary.initialOutlay, label + '.initialOutlay');
+    if (summary.roi5Years != null) assertFiniteNumber(summary.roi5Years, label + '.roi5Years');
+    const ls = summary.series.leasing;
+    if (ls) assertFiniteNumber(ls.monthlyAnnuity, label + '.leasing.monthlyAnnuity');
+    for (let m = 0; m < HORIZON_MONTHS; m++) {
+      assertFiniteNumber(summary.series.cumulative[m], label + '.cumulative[' + m + ']');
+      const row = summary.series.months[m];
+      assertFiniteNumber(row.netCashFlow, label + '.months[' + m + '].netCashFlow');
+    }
+  }
+
   function fullCalculation(input, config) {
     const base = computeScenarioSummary(input, config, 'base');
     const scenarios = {};
     for (const key of scenarioKeys(config)) {
       scenarios[key] = computeScenarioSummary(input, config, key);
     }
+    assertScenarioFinite(base, 'base');
+    for (const key of scenarioKeys(config)) {
+      assertScenarioFinite(scenarios[key], 'scenarios.' + key);
+    }
+    const annualTableRows = annualTable(base.series);
+    for (const row of annualTableRows) {
+      assertFiniteNumber(row.cashFlow, 'annualTable.cashFlow');
+      assertFiniteNumber(row.accountingResult, 'annualTable.accountingResult');
+    }
     return {
       input,
       config,
       base,
       scenarios,
-      annualTable: annualTable(base.series),
+      annualTable: annualTableRows,
       chartPoints: scenarioKeys(config).map((key) => ({
         key,
         label: config.scenarios[key].label,
@@ -661,7 +700,7 @@
     if (i.robotizationReliefEnabled) {
       pushRow(['Start inwestycji (rok-miesiąc)', i.investmentStartYear + '-' + String(i.investmentStartMonth).padStart(2, '0')]);
     }
-    pushRow(['Ulga naliczana przez miesięcy (z 60)', result.base.reliefMonths]);
+    pushRow(['Miesiące z dodatnią ulgą (z 60)', result.base.reliefMonths]);
     pushRow(['Stawka CIT %', formatPlnNumber(i.taxRatePercent)]);
     pushRow(['Stawka amortyzacji rocznie %', formatPlnNumber(i.linearDepreciationRatePercent)]);
     pushRow(['Udział kosztu kwalifikowanego %', formatPlnNumber(i.qualifiedCostSharePercent)]);
@@ -710,6 +749,7 @@
     computeLaborBenefit,
     depreciationInMonth,
     leasingSchedule,
+    leasingAnnuityPayment,
     buildMonthlySeries,
     paybackMonth,
     firstYearNetCash,

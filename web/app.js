@@ -254,7 +254,7 @@
   function reliefSummaryText(input, reliefMonths) {
     if (!input.robotizationReliefEnabled) return 'Wyłączona (0 z 60 mies.)';
     return (
-      'Włączona — naliczana przez ' + reliefMonths + ' z 60 mies. (start: ' +
+      'Włączona — dodatnia ulga w ' + reliefMonths + ' z 60 mies. (start: ' +
       MONTH_NAMES[input.investmentStartMonth - 1] + ' ' + input.investmentStartYear +
       ', do grudnia ' + RoiEngine.RELIEF_LAST_YEAR + ' r.)'
     );
@@ -263,7 +263,7 @@
   function renderReliefNote(input, reliefMonths) {
     const note = document.getElementById('relief-months-note');
     note.textContent = input.robotizationReliefEnabled
-      ? 'Ulga naliczana przez ' + reliefMonths + ' z 60 mies. horyzontu (do grudnia ' + RoiEngine.RELIEF_LAST_YEAR + ' r.).'
+      ? 'Miesiące z dodatnią ulgą: ' + reliefMonths + ' z 60 mies. horyzontu (do grudnia ' + RoiEngine.RELIEF_LAST_YEAR + ' r.).'
       : '';
   }
 

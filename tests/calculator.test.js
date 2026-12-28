@@ -332,6 +332,25 @@ describe('pozostałe przypadki', () => {
     assert.ok(Number.isFinite(ls.monthlyAnnuity));
   });
 
+  it('leasing — stabilna rata przy bardzo małym oprocentowaniu', () => {
+    const financed = 585000;
+    const buyout = 6500;
+    const n = 60;
+    const rates = [0, 1e-14, 1e-10, 0.000001, 6.79];
+    for (const annualPercent of rates) {
+      const v = Engine.validateInputs(
+        refInput({ financing: 'leasing', leasingMonths: n, annualFinancingCostPercent: annualPercent })
+      );
+      const r = annualPercent / 100 / 12;
+      const expected = Engine.roundMoney(Engine.leasingAnnuityPayment(financed, buyout, n, r));
+      const ls = Engine.leasingSchedule(v.value);
+      assert.ok(Number.isFinite(ls.monthlyAnnuity), 'miesięczna rata musi być skończona przy ' + annualPercent + '%');
+      assertNear(ls.monthlyAnnuity, expected, 2, 'annual ' + annualPercent + '%');
+      const result = Engine.fullCalculation(v.value, config);
+      assert.ok(Number.isFinite(result.base.cumulative5Years));
+    }
+  });
+
   it('CAPEX 0 i dodatnia korzyść — zwrot 0', () => {
     const v = Engine.validateInputs(refInput({ capexNetPln: 0, financing: 'cash' }));
     const s = Engine.buildMonthlySeries(v.value);
@@ -536,9 +555,23 @@ describe('ulga na robotyzację — okres naliczania', () => {
     assert.ok(r.base.series.months.every((m) => m.relief === 0));
   });
 
-  it('start styczeń 2027 → wszystkie 60 miesięcy', () => {
+  it('start styczeń 2027 → dodatnia ulga we wszystkich 60 miesiącach (amortyzacja 18%)', () => {
     const v = Engine.validateInputs(relief({ investmentStartYear: 2027, investmentStartMonth: 1 }));
     assert.equal(Engine.buildMonthlySeries(v.value).reliefMonths, 60);
+  });
+
+  it('amortyzacja 100% rocznie → dodatnia ulga tylko 12 miesięcy', () => {
+    const v = Engine.validateInputs(
+      relief({ investmentStartYear: 2027, investmentStartMonth: 1, linearDepreciationRatePercent: 100 })
+    );
+    assert.equal(Engine.buildMonthlySeries(v.value).reliefMonths, 12);
+  });
+
+  it('udział KUP 0% → brak miesięcy z dodatnią ulgą', () => {
+    const v = Engine.validateInputs(
+      relief({ investmentStartYear: 2027, investmentStartMonth: 1, qualifiedCostSharePercent: 0 })
+    );
+    assert.equal(Engine.buildMonthlySeries(v.value).reliefMonths, 0);
   });
 
   it('start lipiec 2033 → ulga tylko do grudnia 2036 (42 mies.)', () => {
@@ -570,10 +603,10 @@ describe('ulga na robotyzację — okres naliczania', () => {
   it('liczba miesięcy ulgi trafia do CSV', () => {
     const v = Engine.validateInputs(relief({ investmentStartYear: 2033, investmentStartMonth: 7 }));
     const csv = Engine.buildCsv(Engine.fullCalculation(v.value, config));
-    assert.ok(csv.includes('Ulga naliczana przez miesięcy (z 60);42'));
+    assert.ok(csv.includes('Miesiące z dodatnią ulgą (z 60);42'));
     assert.ok(csv.includes('Start inwestycji (rok-miesiąc);2033-07'));
     const off = Engine.buildCsv(Engine.fullCalculation(Engine.validateInputs(refInput()).value, config));
-    assert.ok(off.includes('Ulga naliczana przez miesięcy (z 60);0'));
+    assert.ok(off.includes('Miesiące z dodatnią ulgą (z 60);0'));
   });
 });
 
