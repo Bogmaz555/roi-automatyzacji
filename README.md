@@ -1,0 +1,98 @@
+# Kalkulator ROI automatyzacji paletyzacji (Silnik B — pilotaż)
+
+Lokalna aplikacja webowa do oceny opłacalności i finansowania automatyzacji paletyzacji w polskich zakładach produkcyjnych. Interfejs i dokumentacja w języku polskim; formatowanie liczb zgodne z `pl-PL`.
+
+![Zrzut ekranu kalkulatora](docs/screenshot-demo.png)
+
+## Uruchomienie
+
+```bash
+python3 server.py --port 8792
+```
+
+Następnie otwórz w przeglądarce: [http://127.0.0.1:8792](http://127.0.0.1:8792)
+
+Wymagania: Python 3 (biblioteka standardowa) oraz Node.js do testów logiki (`node --test`).
+
+## Struktura katalogów
+
+| Ścieżka | Opis |
+|--------|------|
+| `engine/calculator.js` | Moduł obliczeniowy (UMD: `RoiEngine` w przeglądarce, `require` w Node), bez DOM |
+| `config.json` | Domyślne założenia, scenariusze, teksty stopki |
+| `web/` | `index.html`, `styles.css`, `app.js` — interfejs użytkownika |
+| `server.py` | Serwer plików statycznych (bez listowania katalogów, ochrona przed `..`) |
+| `tests/` | Testy Node i Pythona |
+| `docs/` | Materiały dokumentacyjne (np. zrzut ekranu) |
+| `LICENSE` | Licencja MIT |
+
+## Wejścia modelu
+
+- **Organizacja pracy:** liczba zmian (1–3), operatorzy na zmianę, pełny miesięczny koszt etatu (koszt pracodawcy), dni robocze w roku.
+- **Inwestycja:** CAPEX netto, roczny koszt serwisu i energii.
+- **Finansowanie:** gotówka lub leasing finansowy (wpłata własna %, okres w miesiącach, roczny koszt finansowania %, wykup %).
+- **Korzyści:** opcjonalne ukryte koszty pracy; suwak dodatkowego zysku rocznego (wydajność i braki).
+- **Podatek:** ulga na robotyzację (50% KUP orientacyjnie), stawka CIT, udział kosztu kwalifikowanego, amortyzacja liniowa rocznie.
+
+## Wzory (skrót)
+
+**Stanowiska:** `zmiany × operatorzy_na_zmianę`
+
+**Korzyść roczna przed podatkiem (S_rok):**
+
+- `ANN = koszt_etatu_mies × 12`
+- Oszczędność podstawowa = `stanowiska × ANN`
+- Ukryte koszty na stanowisko (gdy włączone):
+  - zastępstwa = `ANN / dni_robocze × 1,5 × 36`
+  - rotacja = `0,20 × 12 000 × (koszt_etatu_mies / 8 000)`
+  - nadgodziny = `120 × 1,5 × (koszt_etatu_mies / 168)`
+- `S_rok = oszczędność_podstawowa + ukryte + suwak − serwis_i_energia` (× mnożnik scenariusza)
+- `S = S_rok / 12`
+
+**Amortyzacja:** miesięczny plan `DEP_M = CAPEX × stawka / 12`, w miesiącu k: `max(0, min(DEP_M, CAPEX − DEP_M×(k−1)))`.
+
+**Ulga (miesiąc k):** `0,5 × udział_kwalifikowany × odpis_k × CIT` (gdy włączona).
+
+**Gotówka:** `cf[0] = −CAPEX`, `cf[m] = S − CIT×(S − odpis_m) + ulga_m`.
+
+**Leasing (rata annuitetowa z wykupem):**  
+`r = roczny_koszt / 12`,  
+`rata = (kwota_finansowana − wykup/(1+r)^n) × r / (1 − (1+r)^(−n))` (dla `r = 0`: `(kwota_finansowana − wykup) / n`).  
+`cf[0] = −wpłata`, `cf[m] = S − płatność_m − CIT×(S − odpis_m − odsetki_m) + ulga_m`.
+
+**Przepływ pieniężny vs wynik księgowy:** przepływ uwzględnia całe raty (kapitał + odsetki). Wynik księgowy: `S_rok − amortyzacja − odsetki − podatek + ulga` (kapitał raty nie jest kosztem podatkowym; amortyzacja jest kosztem, ale nie wypływem).
+
+## Scenariusze
+
+| Klucz | Mnożnik korzyści |
+|-------|-------------------|
+| Ostrożny | 0,7 |
+| Bazowy | 1,0 |
+| Optymistyczny | 1,15 |
+
+## Zgodność z modelem referencyjnym
+
+Po uruchomieniu kalkulatora z domyślnymi ustawieniami z `config.json` (2 zmiany, ukryte koszty włączone) suwak **dodatkowego zysku rocznego** startuje na **65 750 zł/rok** — wtedy korzyść miesięczna przed CIT wynosi ok. **24 597 zł** (zgodnie z przykładem modelowym). Możesz przesunąć suwak, aby sprawdzić własne założenia; testy Node weryfikują te same liczby programowo.
+
+Dla **1 zmiany** analogiczna korzyść ok. **11 757 zł/mies.** wymaga suwaka ok. **32 875 zł/rok** przy serwisie 19 500 zł (zmień liczbę zmian i koszt serwisu w formularzu).
+
+## Eksport CSV
+
+Moduł `buildCsv` generuje plik UTF-8 z BOM, separatorem `;` i przecinkiem dziesiętnym (polski Excel). Zawiera założenia, KPI, tabelę roczną i scenariusze. Komórki podatne na CSV injection są neutralizowane.
+
+## Druk
+
+Przycisk „Drukuj kartę decyzyjną” wywołuje `window.print()`. Arkusz `@media print` ukrywa formularz i pokazuje KPI, scenariusze, wykres i tabelę roczną na jednej stronie A4 wraz z datą i stopką.
+
+## Testy
+
+```bash
+node --test tests/calculator.test.js
+python3 -m unittest discover -s tests -p 'test_*.py'
+```
+
+Testy obejmują zgodność liczbową z modelem referencyjnym (tolerancja ±2 zł), leasing, ulgę, scenariusze, CSV oraz serwer HTTP (404, MIME, path traversal).
+
+## Licencja
+
+MIT — Copyright (c) 2026 Autorzy projektu roi-automatyzacji. Zobacz plik `LICENSE`.

@@ -1,0 +1,225 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const Engine = require(path.join(__dirname, '..', 'engine', 'calculator.js'));
+const config = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.json'), 'utf8'));
+
+function refInput(overrides = {}) {
+  return {
+    ...config.defaults,
+    shifts: 2,
+    operatorsPerShift: 1,
+    monthlyEmployerCostPln: 8000,
+    workingDaysPerYear: 250,
+    capexNetPln: 650000,
+    taxRatePercent: 19,
+    linearDepreciationRatePercent: 18,
+    qualifiedCostSharePercent: 80,
+    leasingDownPaymentPercent: 10,
+    residualValuePercent: 1,
+    annualFinancingCostPercent: 6.79,
+    annualServiceAndEnergyPln: 26000,
+    includeHiddenLaborCosts: true,
+    additionalAnnualGainPln: 65750,
+    ...overrides,
+  };
+}
+
+function assertNear(actual, expected, tol = 2, msg = '') {
+  assert.ok(Math.abs(actual - expected) <= tol, `${msg} expected ${expected} got ${actual}`);
+}
+
+describe('korzyść pracy', () => {
+  it('ukryte koszty przy 8000 i 250 dni', () => {
+    const h = Engine.hiddenCostsPerPosition(8000, 250);
+    assertNear(h, 31707, 2);
+  });
+
+  it('korzyść roczna z suwakiem 65750 (2 zmiany)', () => {
+    const v = Engine.validateInputs(refInput({ additionalAnnualGainPln: 65750 }));
+    const labor = Engine.computeLaborBenefit(v.value);
+    assertNear(labor.annualBenefitBeforeTax, 295164, 2);
+    assertNear(labor.monthlyBenefitBeforeTax, 24597, 2);
+  });
+
+  it('korzyść roczna 1 zmiana z suwakiem 32875', () => {
+    const v = Engine.validateInputs(
+      refInput({
+        shifts: 1,
+        annualServiceAndEnergyPln: 19500,
+        additionalAnnualGainPln: 32875,
+      })
+    );
+    const labor = Engine.computeLaborBenefit(v.value);
+    assertNear(labor.annualBenefitBeforeTax, 141082, 2);
+    assertNear(labor.monthlyBenefitBeforeTax, 11757, 2);
+  });
+});
+
+describe('zgodność referencyjna 2 zmiany', () => {
+  it('gotówka bez ulgi', () => {
+    const v = Engine.validateInputs(refInput({ financing: 'cash', robotizationReliefEnabled: false }));
+    const s = Engine.buildMonthlySeries(v.value);
+    assertNear(s.cf[1], 21776, 2);
+    assertNear(Engine.cumulativeAtMonth(s, 12), -388686, 2);
+    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 30);
+  });
+
+  it('gotówka z ulgą', () => {
+    const v = Engine.validateInputs(refInput({ financing: 'cash', robotizationReliefEnabled: true }));
+    const s = Engine.buildMonthlySeries(v.value);
+    assertNear(s.cf[1], 22517, 2);
+    assertNear(Engine.cumulativeAtMonth(s, 12), -379794, 2);
+    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 29);
+  });
+
+  it('leasing 60 mies.', () => {
+    const v = Engine.validateInputs(
+      refInput({ financing: 'leasing', leasingMonths: 60, robotizationReliefEnabled: true })
+    );
+    const s = Engine.buildMonthlySeries(v.value);
+    assertNear(s.leasing.monthlyAnnuity, 11435, 2);
+    assertNear(s.cf[1], 11712, 2);
+    assertNear(Engine.cumulativeAtMonth(s, 12), 74951, 2);
+    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 6);
+  });
+
+  it('leasing 48 mies.', () => {
+    const v = Engine.validateInputs(
+      refInput({ financing: 'leasing', leasingMonths: 48, robotizationReliefEnabled: true })
+    );
+    const s = Engine.buildMonthlySeries(v.value);
+    assertNear(s.leasing.monthlyAnnuity, 13833, 2);
+    assertNear(s.cf[1], 9313, 2);
+    assertNear(Engine.cumulativeAtMonth(s, 12), 45991, 2);
+    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 8);
+  });
+});
+
+describe('zgodność referencyjna 1 zmiana', () => {
+  const oneShift = (o) =>
+    refInput({
+      shifts: 1,
+      annualServiceAndEnergyPln: 19500,
+      additionalAnnualGainPln: 32875,
+      ...o,
+    });
+
+  it('gotówka bez ulgi', () => {
+    const v = Engine.validateInputs(oneShift({ financing: 'cash', robotizationReliefEnabled: false }));
+    const s = Engine.buildMonthlySeries(v.value);
+    assertNear(s.cf[1], 11376, 2);
+    assertNear(Engine.cumulativeAtMonth(s, 12), -513494, 2);
+    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 58);
+  });
+
+  it('gotówka z ulgą', () => {
+    const v = Engine.validateInputs(oneShift({ financing: 'cash', robotizationReliefEnabled: true }));
+    const s = Engine.buildMonthlySeries(v.value);
+    assertNear(s.cf[1], 12117, 2);
+    assertNear(Engine.cumulativeAtMonth(s, 12), -504602, 2);
+    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 54);
+  });
+
+  it('leasing 60 — brak zwrotu w 5 latach', () => {
+    const v = Engine.validateInputs(
+      oneShift({ financing: 'leasing', leasingMonths: 60, robotizationReliefEnabled: true })
+    );
+    const s = Engine.buildMonthlySeries(v.value);
+    assertNear(s.cf[1], 1311, 2);
+    assertNear(Engine.cumulativeAtMonth(s, 12), -49856, 2);
+    const pb = Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax);
+    assert.equal(pb.month, null);
+    assert.match(pb.label, /Brak zwrotu/);
+  });
+
+  it('leasing 48 — zwrot w miesiącu 60', () => {
+    const v = Engine.validateInputs(
+      oneShift({ financing: 'leasing', leasingMonths: 48, robotizationReliefEnabled: true })
+    );
+    const s = Engine.buildMonthlySeries(v.value);
+    assertNear(s.cf[1], -1088, 2);
+    assertNear(Engine.cumulativeAtMonth(s, 12), -78816, 2);
+    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 60);
+  });
+});
+
+describe('pozostałe przypadki', () => {
+  it('walidacja odrzuca zły leasing', () => {
+    const bad = Engine.validateInputs(refInput({ leasingMonths: 0 }));
+    assert.equal(bad.ok, false);
+  });
+
+  it('leasing r=0', () => {
+    const v = Engine.validateInputs(
+      refInput({ annualFinancingCostPercent: 0, financing: 'leasing', leasingMonths: 60 })
+    );
+    const ls = Engine.leasingSchedule(v.value);
+    assert.ok(Number.isFinite(ls.monthlyAnnuity));
+  });
+
+  it('CAPEX 0 i dodatnia korzyść — zwrot 0', () => {
+    const v = Engine.validateInputs(refInput({ capexNetPln: 0, financing: 'cash' }));
+    const s = Engine.buildMonthlySeries(v.value);
+    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 0);
+  });
+
+  it('CSV BOM i escapowanie', () => {
+    const v = Engine.validateInputs(refInput());
+    const result = Engine.fullCalculation(v.value, config);
+    const csv = Engine.buildCsv(result);
+    assert.ok(csv.startsWith('\uFEFF'));
+    assert.ok(csv.includes(';'));
+    const inj = Engine.csvEscapeCell('=1+1', true);
+    assert.ok(inj.startsWith("'"));
+    const quoted = Engine.csvEscapeCell('tekst;z średnikiem', true);
+    assert.ok(quoted.startsWith('"') && quoted.endsWith('"'));
+  });
+
+  it('CSV zachowuje przecinek dziesiętny w liczbach PL', () => {
+    const cell = Engine.csvEscapeCell('24597,5', false);
+    assert.equal(cell, '24597,5');
+    const v = Engine.validateInputs(refInput());
+    const result = Engine.fullCalculation(v.value, config);
+    const csv = Engine.buildCsv(result);
+    const decimalComma = csv.match(/;\d+,\d+;/);
+    assert.ok(decimalComma, 'CSV powinien zawierać przecinki dziesiętne');
+    assert.ok(!/\d+\.\d+/.test(csv.split(';').slice(0, 30).join(';')), 'początek eksportu bez kropek dziesiętnych');
+  });
+
+  it('ujemna oszczędność — brak zwrotu', () => {
+    const v = Engine.validateInputs(
+      refInput({ additionalAnnualGainPln: 0, annualServiceAndEnergyPln: 500000 })
+    );
+    const s = Engine.buildMonthlySeries(v.value);
+    const pb = Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax);
+    assert.equal(pb.month, null);
+  });
+
+  it('scenariusze — mnożniki korzyści', () => {
+    const v = Engine.validateInputs(refInput());
+    const full = Engine.fullCalculation(v.value, config);
+    assertNear(
+      full.scenarios.cautious.annualBenefitBeforeTax,
+      full.scenarios.base.annualBenefitBeforeTax * 0.7,
+      2
+    );
+    assertNear(
+      full.scenarios.optimistic.annualBenefitBeforeTax,
+      full.scenarios.base.annualBenefitBeforeTax * 1.15,
+      2
+    );
+  });
+
+  it('wynik księgowy vs przepływ — rok 1 różnią się przy leasingu', () => {
+    const v = Engine.validateInputs(refInput({ financing: 'leasing' }));
+    const s = Engine.buildMonthlySeries(v.value);
+    const table = Engine.annualTable(s);
+    const y1 = table.find((r) => r.year === 1);
+    assert.notEqual(y1.cashFlow, y1.accountingResult);
+  });
+});

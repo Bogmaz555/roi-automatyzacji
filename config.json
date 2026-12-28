@@ -1,0 +1,48 @@
+{
+  "appTitle": "Kalkulator opłacalności automatyzacji paletyzacji",
+  "defaults": {
+    "shifts": 2,
+    "operatorsPerShift": 1,
+    "monthlyEmployerCostPln": 8000,
+    "workingDaysPerYear": 250,
+    "capexNetPln": 650000,
+    "financing": "leasing",
+    "leasingDownPaymentPercent": 10,
+    "leasingMonths": 60,
+    "annualFinancingCostPercent": 6.79,
+    "residualValuePercent": 1,
+    "annualServiceAndEnergyPln": 26000,
+    "includeHiddenLaborCosts": true,
+    "additionalAnnualGainPln": 65750,
+    "robotizationReliefEnabled": true,
+    "taxRatePercent": 19,
+    "taxRateMode": "cit19",
+    "customTaxRatePercent": 19,
+    "qualifiedCostSharePercent": 80,
+    "linearDepreciationRatePercent": 18
+  },
+  "serviceEnergyHint": "Orientacyjny roczny koszt serwisu, energii i eksploatacji linii (np. ok. 26 000 zł przy pracy na 2 zmianach). Możesz wpisać własną wartość.",
+  "scenarios": {
+    "cautious": {
+      "label": "Ostrożny",
+      "benefitMultiplier": 0.7,
+      "description": "Realizacja ok. 70% zakładanych korzyści"
+    },
+    "base": {
+      "label": "Bazowy",
+      "benefitMultiplier": 1.0,
+      "description": "Pełne założenia z formularza"
+    },
+    "optimistic": {
+      "label": "Optymistyczny",
+      "benefitMultiplier": 1.15,
+      "description": "Korzyści o ok. 15% wyższe od bazowych"
+    }
+  },
+  "footer": {
+    "disclaimer": "Przykład modelowy, nie oferta ani doradztwo podatkowe. Wyniki zależą od przyjętych założeń. Ulga na robotyzację i skutki podatkowe wymagają weryfikacji z księgowością lub doradcą podatkowym.",
+    "reliefNote": "Ulga na robotyzację jest w praktyce rozliczana w zeznaniu rocznym; model rozkłada ją miesięcznie dla czytelności przepływów.",
+    "vatNote": "Przepływy pieniężne są netto (bez VAT). W leasingu finansowym VAT od rat jest zwykle płatny z góry — nie uwzględniamy go w przepływach.",
+    "taxShieldNote": "Model zakłada, że firma ma inne dochody podatkowe i tarcza podatkowa działa na bieżąco; miesięczny podatek może być ujemny (oszczędność podatkowa)."
+  }
+}
