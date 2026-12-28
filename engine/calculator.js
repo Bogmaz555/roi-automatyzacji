@@ -58,17 +58,47 @@
       if (!Number.isFinite(leasingDownPaymentPercent) || leasingDownPaymentPercent < 0 || leasingDownPaymentPercent > 100) {
         errors.push('Wpłata własna leasingu musi być od 0% do 100%.');
       }
-      if (!Number.isFinite(leasingMonths) || leasingMonths <= 0) errors.push('Okres leasingu musi być większy od zera (w miesiącach).');
-      if (!Number.isFinite(annualFinancingCostPercent) || annualFinancingCostPercent < 0) {
-        errors.push('Roczny koszt finansowania musi być liczbą nieujemną.');
-      }
       if (!Number.isFinite(residualValuePercent) || residualValuePercent < 0 || residualValuePercent > 100) {
         errors.push('Wartość wykupu musi być od 0% do 100%.');
+      }
+      if (
+        Number.isFinite(leasingDownPaymentPercent) &&
+        Number.isFinite(residualValuePercent) &&
+        leasingDownPaymentPercent + residualValuePercent > 100
+      ) {
+        errors.push('Suma wpłaty własnej i wartości wykupu nie może przekraczać 100% wartości CAPEX.');
+      }
+      if (!Number.isFinite(leasingMonths) || leasingMonths < 1 || !Number.isInteger(leasingMonths)) {
+        errors.push('Okres leasingu musi być liczbą całkowitą co najmniej 1 (w miesiącach).');
+      }
+      if (!Number.isFinite(annualFinancingCostPercent) || annualFinancingCostPercent < 0) {
+        errors.push('Roczny koszt finansowania musi być liczbą nieujemną.');
       }
     }
     if (!Number.isFinite(annualServiceAndEnergyPln) || annualServiceAndEnergyPln < 0) errors.push('Roczny koszt serwisu i energii musi być nieujemny.');
     if (!Number.isFinite(additionalAnnualGainPln)) errors.push('Dodatkowy zysk roczny musi być liczbą.');
-    if (!Number.isFinite(taxRatePercent) || taxRatePercent < 0 || taxRatePercent > 100) errors.push('Stawka podatku musi być od 0% do 100%.');
+
+    const taxRateMode =
+      raw.taxRateMode === 'cit9' ? 'cit9' : raw.taxRateMode === 'custom' ? 'custom' : raw.taxRateMode === 'cit19' ? 'cit19' : null;
+    let resolvedTaxRatePercent = taxRatePercent;
+    if (taxRateMode === 'cit9') {
+      resolvedTaxRatePercent = 9;
+    } else if (taxRateMode === 'cit19') {
+      resolvedTaxRatePercent = 19;
+    } else if (taxRateMode === 'custom') {
+      const rawCustom = raw.customTaxRatePercent;
+      if (rawCustom === '' || rawCustom === null || rawCustom === undefined) {
+        errors.push('Podaj własną stawkę podatku (%) lub wybierz inną opcję stawki.');
+        resolvedTaxRatePercent = NaN;
+      } else {
+        resolvedTaxRatePercent = parseNum(rawCustom);
+      }
+    }
+    if (!Number.isFinite(resolvedTaxRatePercent) || resolvedTaxRatePercent < 0 || resolvedTaxRatePercent > 100) {
+      if (!errors.some((e) => e.includes('własną stawkę'))) {
+        errors.push('Stawka podatku musi być od 0% do 100%.');
+      }
+    }
     if (!Number.isFinite(qualifiedCostSharePercent) || qualifiedCostSharePercent < 0 || qualifiedCostSharePercent > 100) {
       errors.push('Udział kosztu kwalifikowanego musi być od 0% do 100%.');
     }
@@ -95,7 +125,7 @@
         includeHiddenLaborCosts,
         additionalAnnualGainPln,
         robotizationReliefEnabled,
-        taxRatePercent,
+        taxRatePercent: resolvedTaxRatePercent,
         qualifiedCostSharePercent,
         linearDepreciationRatePercent,
       },
@@ -118,8 +148,9 @@
     if (input.includeHiddenLaborCosts) {
       hiddenTotal = positions * hiddenCostsPerPosition(input.monthlyEmployerCostPln, input.workingDaysPerYear);
     }
-    const grossAnnual =
-      (basicSavings + hiddenTotal + input.additionalAnnualGainPln - input.annualServiceAndEnergyPln) * benefitMultiplier;
+    const scaledBenefits =
+      (basicSavings + hiddenTotal + input.additionalAnnualGainPln) * benefitMultiplier;
+    const grossAnnual = scaledBenefits - input.annualServiceAndEnergyPln;
     const monthlyBenefitBeforeTax = grossAnnual / 12;
     return {
       ann,
@@ -266,20 +297,27 @@
     };
   }
 
-  function paybackMonth(series, _capex, monthlyBenefit) {
-    if (monthlyBenefit <= 0 && series.initialOutlay > 0) {
+  function paybackMonth(series, capex, monthlyBenefit) {
+    const capexNet = Number.isFinite(capex) ? capex : 0;
+    if (monthlyBenefit <= 0 && capexNet > 0 && series.initialOutlay > 0) {
       return { month: null, label: 'Brak zwrotu — oszczędność miesięczna jest ujemna lub zerowa.' };
     }
-    if (series.initialOutlay === 0 && monthlyBenefit > 0) {
+    if (capexNet === 0 && monthlyBenefit > 0) {
       return { month: 0, label: '0' };
     }
+
     let cum = series.cf[0];
+    let everBelowZero = cum < 0;
     for (let m = 1; m <= HORIZON_MONTHS; m++) {
       const prev = cum;
       cum += series.cf[m];
+      if (cum < 0) everBelowZero = true;
       if (prev < 0 && cum >= 0) {
         return { month: m, label: String(m) };
       }
+    }
+    if (series.cf[0] === 0 && !everBelowZero && monthlyBenefit > 0) {
+      return { month: 0, label: '0' };
     }
     return { month: null, label: 'Brak zwrotu w horyzoncie 5 lat' };
   }

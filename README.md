@@ -46,7 +46,7 @@ Wymagania: Python 3 (biblioteka standardowa) oraz Node.js do testów logiki (`no
   - zastępstwa = `ANN / dni_robocze × 1,5 × 36`
   - rotacja = `0,20 × 12 000 × (koszt_etatu_mies / 8 000)`
   - nadgodziny = `120 × 1,5 × (koszt_etatu_mies / 168)`
-- `S_rok = oszczędność_podstawowa + ukryte + suwak − serwis_i_energia` (× mnożnik scenariusza)
+- `S_rok = (oszczędność_podstawowa + ukryte + suwak) × mnożnik_scenariusza − serwis_i_energia` (serwis i energia bez mnożnika)
 - `S = S_rok / 12`
 
 **Amortyzacja:** miesięczny plan `DEP_M = CAPEX × stawka / 12`, w miesiącu k: `max(0, min(DEP_M, CAPEX − DEP_M×(k−1)))`.
@@ -69,6 +69,8 @@ Wymagania: Python 3 (biblioteka standardowa) oraz Node.js do testów logiki (`no
 | Ostrożny | 0,7 |
 | Bazowy | 1,0 |
 | Optymistyczny | 1,15 |
+
+Mnożnik dotyczy wyłącznie dodatnich składników korzyści (oszczędność pracy podstawowa, ukryte koszty, suwak dodatkowego zysku). Koszt serwisu i energii jest odejmowany po zastosowaniu mnożnika, dzięki czemu przy ujemnej korzyści netto scenariusz ostrożny nie wygląda na korzystniejszy od optymistycznego.
 
 ## Zgodność z modelem referencyjnym
 

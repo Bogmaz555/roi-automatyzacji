@@ -201,6 +201,32 @@ legend {
   font-size: 0.9rem;
 }
 
+.results-stale {
+  background: #fff4e5;
+  color: #8a4b00;
+  border: 1px solid #f0d4a8;
+  border-radius: 6px;
+  padding: 0.55rem 0.75rem;
+  margin-bottom: 0.75rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.results-panel.results-outdated .kpi-grid,
+.results-panel.results-outdated .table-wrap,
+.results-panel.results-outdated .chart-host,
+.results-panel.results-outdated .explain,
+.results-panel.results-outdated .assumptions-summary,
+.results-panel.results-outdated h3 {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -483,4 +509,7 @@ thead th {
   .site-footer p {
     margin: 0 0 0.15rem;
   }
+}
+[hidden] {
+  display: none !important;
 }

@@ -66,7 +66,7 @@ describe('zgodność referencyjna 2 zmiany', () => {
     const s = Engine.buildMonthlySeries(v.value);
     assertNear(s.cf[1], 21776, 2);
     assertNear(Engine.cumulativeAtMonth(s, 12), -388686, 2);
-    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 30);
+    assert.equal(Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax).month, 30);
   });
 
   it('gotówka z ulgą', () => {
@@ -74,7 +74,7 @@ describe('zgodność referencyjna 2 zmiany', () => {
     const s = Engine.buildMonthlySeries(v.value);
     assertNear(s.cf[1], 22517, 2);
     assertNear(Engine.cumulativeAtMonth(s, 12), -379794, 2);
-    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 29);
+    assert.equal(Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax).month, 29);
   });
 
   it('leasing 60 mies.', () => {
@@ -85,7 +85,7 @@ describe('zgodność referencyjna 2 zmiany', () => {
     assertNear(s.leasing.monthlyAnnuity, 11435, 2);
     assertNear(s.cf[1], 11712, 2);
     assertNear(Engine.cumulativeAtMonth(s, 12), 74951, 2);
-    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 6);
+    assert.equal(Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax).month, 6);
   });
 
   it('leasing 48 mies.', () => {
@@ -96,7 +96,7 @@ describe('zgodność referencyjna 2 zmiany', () => {
     assertNear(s.leasing.monthlyAnnuity, 13833, 2);
     assertNear(s.cf[1], 9313, 2);
     assertNear(Engine.cumulativeAtMonth(s, 12), 45991, 2);
-    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 8);
+    assert.equal(Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax).month, 8);
   });
 });
 
@@ -114,7 +114,7 @@ describe('zgodność referencyjna 1 zmiana', () => {
     const s = Engine.buildMonthlySeries(v.value);
     assertNear(s.cf[1], 11376, 2);
     assertNear(Engine.cumulativeAtMonth(s, 12), -513494, 2);
-    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 58);
+    assert.equal(Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax).month, 58);
   });
 
   it('gotówka z ulgą', () => {
@@ -122,7 +122,7 @@ describe('zgodność referencyjna 1 zmiana', () => {
     const s = Engine.buildMonthlySeries(v.value);
     assertNear(s.cf[1], 12117, 2);
     assertNear(Engine.cumulativeAtMonth(s, 12), -504602, 2);
-    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 54);
+    assert.equal(Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax).month, 54);
   });
 
   it('leasing 60 — brak zwrotu w 5 latach', () => {
@@ -132,7 +132,7 @@ describe('zgodność referencyjna 1 zmiana', () => {
     const s = Engine.buildMonthlySeries(v.value);
     assertNear(s.cf[1], 1311, 2);
     assertNear(Engine.cumulativeAtMonth(s, 12), -49856, 2);
-    const pb = Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax);
+    const pb = Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax);
     assert.equal(pb.month, null);
     assert.match(pb.label, /Brak zwrotu/);
   });
@@ -144,7 +144,7 @@ describe('zgodność referencyjna 1 zmiana', () => {
     const s = Engine.buildMonthlySeries(v.value);
     assertNear(s.cf[1], -1088, 2);
     assertNear(Engine.cumulativeAtMonth(s, 12), -78816, 2);
-    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 60);
+    assert.equal(Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax).month, 60);
   });
 });
 
@@ -152,6 +152,78 @@ describe('pozostałe przypadki', () => {
   it('walidacja odrzuca zły leasing', () => {
     const bad = Engine.validateInputs(refInput({ leasingMonths: 0 }));
     assert.equal(bad.ok, false);
+    const frac = Engine.validateInputs(refInput({ leasingMonths: 0.4 }));
+    assert.equal(frac.ok, false);
+    const sumPct = Engine.validateInputs(
+      refInput({ leasingDownPaymentPercent: 60, residualValuePercent: 50 })
+    );
+    assert.equal(sumPct.ok, false);
+    assert.ok(sumPct.errors.some((e) => e.includes('100%')));
+  });
+
+  it('leasing — spłata kapitału i wykup = kwota finansowana; przy r=0 odsetki = 0', () => {
+    const v = Engine.validateInputs(
+      refInput({ financing: 'leasing', leasingMonths: 60, annualFinancingCostPercent: 6.79 })
+    );
+    const ls = Engine.leasingSchedule(v.value);
+    let principalSum = 0;
+    let interestSum = 0;
+    for (let m = 0; m < v.value.leasingMonths; m++) {
+      principalSum += ls.months[m].principal;
+      interestSum += ls.months[m].interest;
+    }
+    assertNear(principalSum + ls.buyout, ls.financedAmount, 1);
+    assert.ok(interestSum > 0);
+
+    const v0 = Engine.validateInputs(
+      refInput({ financing: 'leasing', leasingMonths: 60, annualFinancingCostPercent: 0 })
+    );
+    const ls0 = Engine.leasingSchedule(v0.value);
+    let interest0 = 0;
+    let principal0 = 0;
+    for (let m = 0; m < v0.value.leasingMonths; m++) {
+      interest0 += ls0.months[m].interest;
+      principal0 += ls0.months[m].principal;
+    }
+    assert.equal(interest0, 0);
+    assertNear(principal0 + ls0.buyout, ls0.financedAmount, 1);
+  });
+
+  it('leasing 0% wpłaty — zwrot nie w miesiącu 0 przy CAPEX > 0', () => {
+    // Korzyść celowo niska, aby rata przewyższała nadwyżkę i przepływ zszedł poniżej zera.
+    const v = Engine.validateInputs(
+      refInput({
+        financing: 'leasing',
+        leasingDownPaymentPercent: 0,
+        leasingMonths: 60,
+        robotizationReliefEnabled: true,
+        includeHiddenLaborCosts: false,
+        additionalAnnualGainPln: 0,
+        monthlyEmployerCostPln: 3000,
+      })
+    );
+    const s = Engine.buildMonthlySeries(v.value);
+    assert.equal(s.initialOutlay, 0);
+    assert.ok(v.value.capexNetPln > 0);
+    assert.ok(s.cf[1] < 0, 'pierwszy miesiąc powinien być ujemny');
+    const pb = Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax);
+    assert.notEqual(pb.month, 0);
+    let cum = s.cf[0];
+    let everBelow = cum < 0;
+    let expectedMonth = null;
+    for (let m = 1; m <= Engine.HORIZON_MONTHS; m++) {
+      const prev = cum;
+      cum += s.cf[m];
+      if (cum < 0) everBelow = true;
+      if (prev < 0 && cum >= 0) {
+        expectedMonth = m;
+        break;
+      }
+    }
+    if (s.cf[0] === 0 && !everBelow) expectedMonth = 0;
+    assert.ok(everBelow, 'przepływ powinien zejść poniżej zera');
+    assert.equal(pb.month, expectedMonth);
+    assert.notEqual(pb.month, 0);
   });
 
   it('leasing r=0', () => {
@@ -165,7 +237,7 @@ describe('pozostałe przypadki', () => {
   it('CAPEX 0 i dodatnia korzyść — zwrot 0', () => {
     const v = Engine.validateInputs(refInput({ capexNetPln: 0, financing: 'cash' }));
     const s = Engine.buildMonthlySeries(v.value);
-    assert.equal(Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax).month, 0);
+    assert.equal(Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax).month, 0);
   });
 
   it('CSV BOM i escapowanie', () => {
@@ -196,23 +268,38 @@ describe('pozostałe przypadki', () => {
       refInput({ additionalAnnualGainPln: 0, annualServiceAndEnergyPln: 500000 })
     );
     const s = Engine.buildMonthlySeries(v.value);
-    const pb = Engine.paybackMonth(s, 0, s.monthlyBenefitBeforeTax);
+    const pb = Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax);
     assert.equal(pb.month, null);
   });
 
-  it('scenariusze — mnożniki korzyści', () => {
+  it('własna stawka podatku — pusta przy trybie custom jest odrzucana', () => {
+    const bad = Engine.validateInputs({
+      ...refInput(),
+      taxRateMode: 'custom',
+      customTaxRatePercent: '',
+    });
+    assert.equal(bad.ok, false);
+    assert.ok(bad.errors.some((e) => e.includes('własną stawkę')));
+    const okCit = Engine.validateInputs({
+      ...refInput(),
+      taxRateMode: 'cit19',
+      customTaxRatePercent: '',
+    });
+    assert.equal(okCit.ok, true);
+    assert.equal(okCit.value.taxRatePercent, 19);
+  });
+
+  it('scenariusze — mnożnik tylko na dodatnie składniki korzyści', () => {
     const v = Engine.validateInputs(refInput());
     const full = Engine.fullCalculation(v.value, config);
-    assertNear(
-      full.scenarios.cautious.annualBenefitBeforeTax,
-      full.scenarios.base.annualBenefitBeforeTax * 0.7,
-      2
-    );
-    assertNear(
-      full.scenarios.optimistic.annualBenefitBeforeTax,
-      full.scenarios.base.annualBenefitBeforeTax * 1.15,
-      2
-    );
+    const labor = Engine.computeLaborBenefit(v.value);
+    const positivePart =
+      labor.breakdown.basicSavings + labor.breakdown.hiddenTotal + labor.breakdown.additionalAnnualGainPln;
+    const service = labor.breakdown.annualServiceAndEnergyPln;
+    assertNear(full.scenarios.base.annualBenefitBeforeTax, labor.annualBenefitBeforeTax, 0);
+    assertNear(full.scenarios.cautious.annualBenefitBeforeTax, positivePart * 0.7 - service, 2);
+    assertNear(full.scenarios.optimistic.annualBenefitBeforeTax, positivePart * 1.15 - service, 2);
+    assert.ok(full.scenarios.cautious.annualBenefitBeforeTax < full.scenarios.optimistic.annualBenefitBeforeTax);
   });
 
   it('wynik księgowy vs przepływ — rok 1 różnią się przy leasingu', () => {

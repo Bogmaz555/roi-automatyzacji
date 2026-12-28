@@ -40,8 +40,8 @@
     }
   },
   "footer": {
-    "disclaimer": "Przykład modelowy, nie oferta ani doradztwo podatkowe. Wyniki zależą od przyjętych założeń. Ulga na robotyzację i skutki podatkowe wymagają weryfikacji z księgowością lub doradcą podatkowym.",
-    "reliefNote": "Ulga na robotyzację jest w praktyce rozliczana w zeznaniu rocznym; model rozkłada ją miesięcznie dla czytelności przepływów.",
+    "disclaimer": "Przykład modelowy, nie oferta ani doradztwo podatkowe. Wyniki zależą od przyjętych założeń. Ulga na robotyzację (symulacja orientacyjna) i skutki podatkowe wymagają weryfikacji z księgowością lub doradcą podatkowym — możliwość skorzystania z ulgi zależy od okresu obowiązywania przepisów i kwalifikacji kosztów.",
+    "reliefNote": "Ulga na robotyzację w kalkulatorze ma charakter symulacji orientacyjnej; w praktyce jest rozliczana w zeznaniu rocznym (model rozkłada ją miesięcznie). Aktualność przepisów i kwalifikację kosztów należy potwierdzić z doradcą podatkowym.",
     "vatNote": "Przepływy pieniężne są netto (bez VAT). W leasingu finansowym VAT od rat jest zwykle płatny z góry — nie uwzględniamy go w przepływach.",
     "taxShieldNote": "Model zakłada, że firma ma inne dochody podatkowe i tarcza podatkowa działa na bieżąco; miesięczny podatek może być ujemny (oszczędność podatkowa)."
   }

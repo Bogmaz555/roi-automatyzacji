@@ -62,13 +62,24 @@
   const taxMode = form.querySelector('[name="taxRateMode"]');
   const customTaxRow = document.getElementById('custom-tax-row');
 
+  const resultsPanel = document.querySelector('.results-panel');
+  const btnCsv = document.getElementById('btn-csv');
+  const btnPrint = document.getElementById('btn-print');
+  let resultsStale = false;
+  let staleBanner = document.getElementById('results-stale-banner');
+  if (!staleBanner) {
+    staleBanner = document.createElement('p');
+    staleBanner.id = 'results-stale-banner';
+    staleBanner.className = 'results-stale no-print';
+    staleBanner.hidden = true;
+    staleBanner.setAttribute('role', 'status');
+    resultsPanel.insertBefore(staleBanner, resultsPanel.querySelector('.actions'));
+  }
+
   function readForm() {
     const fd = new FormData(form);
     const shifts = Number(fd.get('shifts'));
-    let taxRatePercent = 19;
     const mode = fd.get('taxRateMode');
-    if (mode === 'cit9') taxRatePercent = 9;
-    else if (mode === 'custom') taxRatePercent = Number(fd.get('customTaxRatePercent'));
     return {
       shifts,
       operatorsPerShift: fd.get('operatorsPerShift'),
@@ -84,12 +95,32 @@
       includeHiddenLaborCosts: fd.get('includeHiddenLaborCosts') === 'on',
       additionalAnnualGainPln: fd.get('additionalAnnualGainPln'),
       robotizationReliefEnabled: fd.get('robotizationReliefEnabled') === 'on',
-      taxRatePercent,
       taxRateMode: mode,
       customTaxRatePercent: fd.get('customTaxRatePercent'),
       qualifiedCostSharePercent: fd.get('qualifiedCostSharePercent'),
       linearDepreciationRatePercent: fd.get('linearDepreciationRatePercent'),
     };
+  }
+
+  function setResultsStale(stale) {
+    resultsStale = stale;
+    resultsPanel.classList.toggle('results-outdated', stale);
+    staleBanner.hidden = !stale;
+    staleBanner.textContent = stale ? 'Wyniki nieaktualne — popraw dane wejściowe.' : '';
+    btnCsv.disabled = stale;
+    btnPrint.disabled = stale;
+  }
+
+  function resultHasNonFiniteValues(result) {
+    const base = result.scenarios.base;
+    const nums = [
+      base.annualBenefitBeforeTax,
+      base.monthlyBenefitBeforeTax,
+      base.firstYearNetCash,
+      base.cumulative5Years,
+    ];
+    if (base.roi5Years != null) nums.push(base.roi5Years);
+    return nums.some((n) => !Number.isFinite(n));
   }
 
   function showErrors(messages) {
@@ -114,7 +145,7 @@
     const grid = document.getElementById('kpi-grid');
     const leaseInfo =
       base.series.leasing && input.financing === 'leasing'
-        ? '<div class="kpi"><div class="label">Rata leasingu (orient.)</div><div class="value">' +
+        ? '<div class="kpi"><div class="label">Orientacyjna rata leasingu</div><div class="value">' +
           plnFmt.format(base.series.leasing.monthlyAnnuity) +
           '</div></div>'
         : '';
@@ -135,7 +166,7 @@
   function renderScenarioTable(result) {
     const table = document.getElementById('scenario-table');
     table.querySelector('thead').innerHTML =
-      '<tr><th>Scenariusz</th><th>Zwrot</th><th>Korzyść roczna przed CIT</th><th>Nadwyżka rok 1</th><th>Po 5 latach</th><th>ROI 5 lat %</th></tr>';
+      '<tr><th>Scenariusz</th><th>Zwrot</th><th>Korzyść roczna przed CIT</th><th>Nadwyżka rok 1</th><th>Po 5 latach</th><th>ROI po 5 latach (%)</th></tr>';
     const keys = ['cautious', 'base', 'optimistic'];
     table.querySelector('tbody').innerHTML = keys
       .map((key) => {
@@ -271,7 +302,7 @@
       const pbPoint = baseSeries.points[paybackMonth];
       const cx = x(paybackMonth);
       const cy = y(pbPoint.cumulative);
-      const label = 'Zwrot m.' + paybackMonth;
+      const label = 'Zwrot po ' + paybackMonth + ' mies.';
       let labelY = cy - 12;
       if (labelY < pad.t + 14) {
         labelY = height - pad.b + 22;
@@ -352,16 +383,26 @@
   }
 
   function recalc() {
-    if (!appConfig) return;
+    if (!appConfig) return false;
     try {
       const raw = readForm();
       const validated = RoiEngine.validateInputs(raw);
       if (!validated.ok) {
         showErrors(validated.errors);
-        return;
+        lastResult = null;
+        setResultsStale(true);
+        return false;
       }
       showErrors([]);
-      lastResult = RoiEngine.fullCalculation(validated.value, appConfig);
+      const result = RoiEngine.fullCalculation(validated.value, appConfig);
+      if (resultHasNonFiniteValues(result)) {
+        showErrors(['Wynik obliczeń jest nieprawidłowy (NaN lub nieskończoność). Sprawdź dane wejściowe.']);
+        lastResult = null;
+        setResultsStale(true);
+        return false;
+      }
+      lastResult = result;
+      setResultsStale(false);
       const base = lastResult.scenarios.base;
       renderKpis(base, validated.value);
       renderScenarioTable(lastResult);
@@ -369,9 +410,13 @@
       renderAssumptions(validated.value);
       renderChart(lastResult.chartPoints, base.payback.month);
       renderCumulativeMilestones(base.series);
+      return true;
     } catch (err) {
       console.error(err);
       showErrors(['Błąd obliczeń. Szczegóły w konsoli przeglądarki.']);
+      lastResult = null;
+      setResultsStale(true);
+      return false;
     }
   }
 
@@ -426,9 +471,8 @@
     recalc();
   });
 
-  document.getElementById('btn-csv').addEventListener('click', () => {
-    if (!lastResult) recalc();
-    if (!lastResult) return;
+  btnCsv.addEventListener('click', () => {
+    if (!recalc() || !lastResult) return;
     const csv = RoiEngine.buildCsv(lastResult);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -445,7 +489,8 @@
 
   window.addEventListener('afterprint', restorePrintDate);
 
-  document.getElementById('btn-print').addEventListener('click', () => {
+  btnPrint.addEventListener('click', () => {
+    if (!recalc() || !lastResult) return;
     const pd = document.getElementById('print-date');
     pd.hidden = false;
     pd.textContent =
