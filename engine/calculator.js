@@ -13,15 +13,35 @@
 
   const HORIZON_MONTHS = 60;
 
+  /** Tylko tolerancja błędu zmiennoprzecinkowego — nie maskuje rzeczywistego niedoboru groszowego. */
+  const BALANCE_EPS = 1e-9;
+
   function roundMoney(n) {
     if (!Number.isFinite(n)) return NaN;
     return Math.round(n * 100) / 100;
   }
 
+  function balanceIsNonNegative(x) {
+    return x >= -BALANCE_EPS;
+  }
+
   function parseNum(v) {
     if (v === '' || v === null || v === undefined) return NaN;
-    const n = typeof v === 'number' ? v : Number(String(v).replace(/\s/g, '').replace(',', '.'));
+    if (typeof v === 'number') return v;
+    const trimmed = String(v).trim();
+    if (trimmed === '') return NaN;
+    const n = Number(trimmed.replace(/\s/g, '').replace(',', '.'));
     return n;
+  }
+
+  function buildCumulativeFromCf(cf) {
+    const cumulative = [cf[0]];
+    let cum = cf[0];
+    for (let m = 1; m <= HORIZON_MONTHS; m++) {
+      cum += cf[m];
+      cumulative[m] = cum;
+    }
+    return cumulative;
   }
 
   /**
@@ -45,14 +65,32 @@
     const qualifiedCostSharePercent = parseNum(raw.qualifiedCostSharePercent);
     const linearDepreciationRatePercent = parseNum(raw.linearDepreciationRatePercent);
 
-  const financing = raw.financing === 'cash' ? 'cash' : 'leasing';
+    const financingRaw = raw.financing;
+    /** @type {'cash' | 'leasing' | null} */
+    let financing = null;
+    if (financingRaw === 'cash') financing = 'cash';
+    else if (financingRaw === 'leasing') financing = 'leasing';
+    else errors.push('Wybierz formę finansowania: gotówka lub leasing.');
     const includeHiddenLaborCosts = Boolean(raw.includeHiddenLaborCosts);
     const robotizationReliefEnabled = Boolean(raw.robotizationReliefEnabled);
 
     if (![1, 2, 3].includes(shifts)) errors.push('Wybierz liczbę zmian: 1, 2 lub 3.');
-    if (!Number.isFinite(operatorsPerShift) || operatorsPerShift <= 0) errors.push('Liczba operatorów na zmianę musi być większa od zera.');
+    if (
+      !Number.isFinite(operatorsPerShift) ||
+      operatorsPerShift <= 0 ||
+      !Number.isInteger(operatorsPerShift)
+    ) {
+      errors.push('Liczba operatorów na zmianę musi być liczbą całkowitą większą od zera.');
+    }
     if (!Number.isFinite(monthlyEmployerCostPln) || monthlyEmployerCostPln < 0) errors.push('Koszt etatu musi być liczbą nieujemną.');
-    if (!Number.isFinite(workingDaysPerYear) || workingDaysPerYear <= 0) errors.push('Liczba dni roboczych w roku musi być większa od zera.');
+    if (
+      !Number.isFinite(workingDaysPerYear) ||
+      workingDaysPerYear < 1 ||
+      workingDaysPerYear > 366 ||
+      !Number.isInteger(workingDaysPerYear)
+    ) {
+      errors.push('Liczba dni roboczych w roku musi być liczbą całkowitą od 1 do 366.');
+    }
     if (!Number.isFinite(capexNetPln) || capexNetPln < 0) errors.push('CAPEX musi być liczbą nieujemną.');
     if (financing === 'leasing') {
       if (!Number.isFinite(leasingDownPaymentPercent) || leasingDownPaymentPercent < 0 || leasingDownPaymentPercent > 100) {
@@ -81,7 +119,11 @@
       }
     }
     if (!Number.isFinite(annualServiceAndEnergyPln) || annualServiceAndEnergyPln < 0) errors.push('Roczny koszt serwisu i energii musi być nieujemny.');
-    if (!Number.isFinite(additionalAnnualGainPln)) errors.push('Dodatkowy zysk roczny musi być liczbą.');
+    if (!Number.isFinite(additionalAnnualGainPln)) {
+      errors.push('Dodatkowy zysk roczny musi być liczbą.');
+    } else if (additionalAnnualGainPln < 0) {
+      errors.push('Dodatkowy zysk roczny nie może być ujemny (obniż korzyść suwakiem tylko w dół do zera).');
+    }
 
     const taxRateMode =
       raw.taxRateMode === 'cit9' ? 'cit9' : raw.taxRateMode === 'custom' ? 'custom' : raw.taxRateMode === 'cit19' ? 'cit19' : null;
@@ -111,7 +153,9 @@
       errors.push('Stawka amortyzacji musi być z przedziału (0, 100].');
     }
 
-    if (errors.length) return { ok: false, errors };
+    if (errors.length || financing == null) {
+      return { ok: false, errors };
+    }
 
     return {
       ok: true,
@@ -162,8 +206,8 @@
       positions,
       basicSavings,
       hiddenTotal,
-      annualBenefitBeforeTax: roundMoney(grossAnnual),
-      monthlyBenefitBeforeTax: roundMoney(monthlyBenefitBeforeTax),
+      annualBenefitBeforeTax: grossAnnual,
+      monthlyBenefitBeforeTax: monthlyBenefitBeforeTax,
       breakdown: {
         basicSavings,
         hiddenTotal,
@@ -285,10 +329,10 @@
         tax: roundMoney(taxK),
         relief: roundMoney(reliefK),
         netCashFlow: roundMoney(netCf),
-        cumulativeCashFlow: roundMoney(cumulative),
+        cumulativeCashFlow: cumulative,
         accountingProfit: roundMoney(S - depK - interestK - (taxK - reliefK)),
       });
-      cf.push(roundMoney(netCf));
+      cf.push(netCf);
     }
 
     return {
@@ -311,18 +355,12 @@
       return { month: 0, label: '0' };
     }
 
-    const cumulative = [];
-    let cum = series.cf[0];
-    cumulative[0] = cum;
-    for (let m = 1; m <= HORIZON_MONTHS; m++) {
-      cum += series.cf[m];
-      cumulative[m] = cum;
-    }
+    const cumulative = buildCumulativeFromCf(series.cf);
 
     for (let m = 0; m <= HORIZON_MONTHS; m++) {
       let staysNonNeg = true;
       for (let k = m; k <= HORIZON_MONTHS; k++) {
-        if (cumulative[k] < 0) {
+        if (!balanceIsNonNegative(cumulative[k])) {
           staysNonNeg = false;
           break;
         }
@@ -338,13 +376,11 @@
   function firstYearNetCash(series) {
     let sum = 0;
     for (let m = 1; m <= 12; m++) sum += series.cf[m];
-    return roundMoney(sum);
+    return sum;
   }
 
   function cumulativeAtMonth(series, m) {
-    let c = series.cf[0];
-    for (let i = 1; i <= m; i++) c += series.cf[i];
-    return roundMoney(c);
+    return buildCumulativeFromCf(series.cf)[m];
   }
 
   function annualTable(series) {
@@ -367,8 +403,8 @@
       let relief = 0;
       let Ssum = 0;
       for (let m = startM; m <= endM; m++) {
+        cash += series.cf[m];
         const row = series.months[m - 1];
-        cash += row.netCashFlow;
         dep += row.depreciation;
         interest += row.interest;
         tax += row.tax;
@@ -400,7 +436,7 @@
     const firstYear = firstYearNetCash(series);
     const own = series.initialOutlay;
     let roi5 = null;
-    if (own > 0) roi5 = roundMoney(cum5 / own);
+    if (own > 0) roi5 = cum5 / own;
     return {
       key,
       label: config.scenarios[key].label,
@@ -437,11 +473,10 @@
   }
 
   function buildChartCumulative(series) {
-    const pts = [{ month: 0, cumulative: series.cf[0] }];
-    let c = series.cf[0];
-    for (let m = 1; m <= HORIZON_MONTHS; m++) {
-      c += series.cf[m];
-      pts.push({ month: m, cumulative: roundMoney(c) });
+    const cumulative = buildCumulativeFromCf(series.cf);
+    const pts = [];
+    for (let m = 0; m <= HORIZON_MONTHS; m++) {
+      pts.push({ month: m, cumulative: cumulative[m] });
     }
     return pts;
   }
@@ -450,11 +485,17 @@
 
   function csvEscapeCell(value, forceText) {
     if (value === null || value === undefined) value = '';
-    let s = String(value);
-    if (!forceText && /^-?\d+([.,]\d+)?$/.test(s.replace(/\s/g, ''))) {
-      return s;
+    if (!forceText && typeof value === 'number' && Number.isFinite(value)) {
+      return String(value);
     }
-    const dangerous = /^[=+\-@\t\r]/.test(s);
+    let s = String(value);
+    const withoutLeadingWs = s.replace(/^[\s\uFEFF]+/, '');
+    const compactNum = withoutLeadingWs.replace(/\s/g, '');
+    const isStrictNumber = !forceText && /^-?\d+([.,]\d+)?$/.test(compactNum);
+    if (isStrictNumber) {
+      return compactNum;
+    }
+    const dangerous = /^[=+\-@\t\r\n]/.test(withoutLeadingWs);
     if (dangerous) s = "'" + s;
     if (/[;"\n\r]/.test(s)) {
       s = '"' + s.replace(/"/g, '""') + '"';
@@ -502,6 +543,8 @@
     pushRow(['Dodatkowy zysk roczny PLN', formatPlnNumber(i.additionalAnnualGainPln)]);
     pushRow(['Ulga na robotyzację', i.robotizationReliefEnabled ? 'Tak' : 'Nie']);
     pushRow(['Stawka CIT %', formatPlnNumber(i.taxRatePercent)]);
+    pushRow(['Stawka amortyzacji rocznie %', formatPlnNumber(i.linearDepreciationRatePercent)]);
+    pushRow(['Udział kosztu kwalifikowanego %', formatPlnNumber(i.qualifiedCostSharePercent)]);
     pushRow([]);
 
     const b = result.base;
@@ -558,5 +601,8 @@
     csvEscapeCell,
     roundMoney,
     parseNum,
+    balanceIsNonNegative,
+    buildCumulativeFromCf,
+    BALANCE_EPS,
   };
 });

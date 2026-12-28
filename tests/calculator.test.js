@@ -149,6 +149,57 @@ describe('zgodność referencyjna 1 zmiana', () => {
 });
 
 describe('pozostałe przypadki', () => {
+  it('gotówka CIT 0% — zwrot dokładnie w miesiącu 60 i saldo 5 lat = 0', () => {
+    const v = Engine.validateInputs(
+      refInput({
+        capexNetPln: 650_000,
+        financing: 'cash',
+        taxRateMode: 'custom',
+        customTaxRatePercent: 0,
+        robotizationReliefEnabled: false,
+        includeHiddenLaborCosts: false,
+        additionalAnnualGainPln: 130_000,
+        annualServiceAndEnergyPln: 0,
+        shifts: 1,
+        operatorsPerShift: 1,
+        monthlyEmployerCostPln: 0,
+      })
+    );
+    assert.equal(v.ok, true);
+    const s = Engine.buildMonthlySeries(v.value);
+    const cum60 = Engine.cumulativeAtMonth(s, 60);
+    assert.ok(
+      Engine.balanceIsNonNegative(cum60) && Engine.balanceIsNonNegative(-cum60),
+      `saldo po 60 mies. powinno być 0 (w granicy błędu FP), jest ${cum60}`
+    );
+    assert.equal(cum60, s.months[59].cumulativeCashFlow);
+    assert.equal(Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax).month, 60);
+  });
+
+  it('rzeczywisty niedobór gotówkowy — brak zwrotu w horyzoncie', () => {
+    const v = Engine.validateInputs(
+      refInput({
+        capexNetPln: 650_000,
+        financing: 'cash',
+        taxRateMode: 'custom',
+        customTaxRatePercent: 0,
+        robotizationReliefEnabled: false,
+        includeHiddenLaborCosts: false,
+        additionalAnnualGainPln: 129_999,
+        annualServiceAndEnergyPln: 0,
+        shifts: 1,
+        operatorsPerShift: 1,
+        monthlyEmployerCostPln: 0,
+      })
+    );
+    const s = Engine.buildMonthlySeries(v.value);
+    const cum60 = Engine.cumulativeAtMonth(s, 60);
+    assert.ok(cum60 < -0.01, `oczekiwany niedobór, saldo ${cum60}`);
+    const pb = Engine.paybackMonth(s, v.value.capexNetPln, s.monthlyBenefitBeforeTax);
+    assert.equal(pb.month, null);
+    assert.match(pb.label, /Brak zwrotu/);
+  });
+
   it('walidacja odrzuca zły leasing', () => {
     const bad = Engine.validateInputs(refInput({ leasingMonths: 0 }));
     assert.equal(bad.ok, false);
@@ -295,8 +346,28 @@ describe('pozostałe przypadki', () => {
     assert.ok(csv.includes(';'));
     const inj = Engine.csvEscapeCell('=1+1', true);
     assert.ok(inj.startsWith("'"));
+    const injWs = Engine.csvEscapeCell('  =1+1', true);
+    assert.ok(injWs.startsWith("'"));
+    const injLf = Engine.csvEscapeCell('\n=cmd', true);
+    assert.equal(injLf, "\"'\n=cmd\"");
+    assert.equal(Engine.csvEscapeCell('-65000', false), '-65000');
+    assert.equal(Engine.csvEscapeCell('-12,5', false), '-12,5');
+    assert.ok(!/;'-?\d/.test(csv), 'ujemne kwoty bez neutralizacji apostrofem');
+    const y0 = result.annualTable.find((r) => r.year === 0);
+    assert.ok(y0 && y0.cashFlow < 0, 'rok 0 ma ujemny przepływ');
+    const y0CashPln = String(Math.round(y0.cashFlow * 100) / 100).replace('.', ',');
+    assert.ok(csv.includes(`0;${y0CashPln};`), 'rok 0: ujemny przepływ jako liczba w CSV');
     const quoted = Engine.csvEscapeCell('tekst;z średnikiem', true);
     assert.ok(quoted.startsWith('"') && quoted.endsWith('"'));
+    const multiline = Engine.csvEscapeCell('linia\ndruga', true);
+    assert.ok(multiline.startsWith('"') && multiline.endsWith('"') && multiline.includes('\n'));
+  });
+
+  it('ROI — mnożnik bez zaokrąglenia do groszy przed procentami', () => {
+    const v = Engine.validateInputs(refInput({ financing: 'cash', robotizationReliefEnabled: false }));
+    const summary = Engine.computeScenarioSummary(v.value, config, 'base');
+    const ratio = Engine.cumulativeAtMonth(summary.series, Engine.HORIZON_MONTHS) / summary.initialOutlay;
+    assert.equal(summary.roi5Years, ratio);
   });
 
   it('CSV zachowuje przecinek dziesiętny w liczbach PL', () => {

@@ -38,17 +38,17 @@
     return 'zł';
   }
 
-  function formatChartY(val) {
-    const abs = Math.abs(val);
-    if (abs >= 1_000_000) {
-      return (
-        new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 1 }).format(val / 1_000_000) + ' mln'
-      );
-    }
-    if (abs >= 10_000) {
-      return new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0 }).format(val / 1000) + ' tys.';
-    }
-    return new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 0 }).format(val);
+  function chartYScale(minY, maxY) {
+    const span = Math.max(Math.abs(minY), Math.abs(maxY));
+    if (span >= 1_000_000) return { divisor: 1_000_000, suffix: ' mln' };
+    if (span >= 10_000) return { divisor: 1000, suffix: ' tys.' };
+    return { divisor: 1, suffix: '' };
+  }
+
+  function formatChartY(val, scale) {
+    const v = val / scale.divisor;
+    const maxFrac = scale.divisor === 1_000_000 ? 1 : 0;
+    return new Intl.NumberFormat('pl-PL', { maximumFractionDigits: maxFrac }).format(v) + scale.suffix;
   }
 
   let appConfig = null;
@@ -112,14 +112,24 @@
   }
 
   function resultHasNonFiniteValues(result) {
-    const base = result.scenarios.base;
-    const nums = [
-      base.annualBenefitBeforeTax,
-      base.monthlyBenefitBeforeTax,
-      base.firstYearNetCash,
-      base.cumulative5Years,
-    ];
-    if (base.roi5Years != null) nums.push(base.roi5Years);
+    const nums = [];
+    for (const key of ['cautious', 'base', 'optimistic']) {
+      const s = result.scenarios[key];
+      nums.push(
+        s.annualBenefitBeforeTax,
+        s.monthlyBenefitBeforeTax,
+        s.firstYearNetCash,
+        s.cumulative5Years
+      );
+      if (s.roi5Years != null) nums.push(s.roi5Years);
+    }
+    for (const row of result.annualTable) {
+      nums.push(row.cashFlow, row.accountingResult);
+    }
+    for (const series of result.chartPoints) {
+      for (const p of series.points) nums.push(p.cumulative);
+    }
+    if (result.base.series.leasing) nums.push(result.base.series.leasing.monthlyAnnuity);
     return nums.some((n) => !Number.isFinite(n));
   }
 
@@ -246,17 +256,24 @@
           '%, wykup ' +
           input.residualValuePercent +
           '%';
+    const pctFmt = new Intl.NumberFormat('pl-PL', { maximumFractionDigits: 2 });
     const items = [
       ['Zmiany / operatorzy', input.shifts + ' / ' + input.operatorsPerShift],
       ['Koszt etatu mies.', plnFmt.format(input.monthlyEmployerCostPln)],
+      ['Dni robocze w roku', String(input.workingDaysPerYear)],
       ['CAPEX', plnFmt.format(input.capexNetPln)],
       ['Finansowanie', fin],
       ['Serwis i energia / rok', plnFmt.format(input.annualServiceAndEnergyPln)],
       ['Ukryte koszty pracy', input.includeHiddenLaborCosts ? 'Tak' : 'Nie'],
       ['Dodatkowy zysk roczny', plnFmt.format(input.additionalAnnualGainPln)],
       ['Ulga na robotyzację', input.robotizationReliefEnabled ? 'Tak' : 'Nie'],
-      ['CIT', input.taxRatePercent + '%'],
+      ['CIT', pctFmt.format(input.taxRatePercent) + '\u00a0%'],
+      ['Amortyzacja rocznie', pctFmt.format(input.linearDepreciationRatePercent) + '\u00a0%'],
+      ['Udział KUP (ulga)', pctFmt.format(input.qualifiedCostSharePercent) + '\u00a0%'],
     ];
+    if (input.financing === 'leasing') {
+      items.push(['Koszt finansowania / rok', pctFmt.format(input.annualFinancingCostPercent) + '\u00a0%']);
+    }
     dl.innerHTML = items.map(([k, v]) => '<dt>' + escapeHtml(k) + '</dt><dd>' + escapeHtml(v) + '</dd>').join('');
   }
 
@@ -276,6 +293,8 @@
       });
     });
     if (minY === maxY) maxY = minY + 1;
+
+    const yScale = chartYScale(minY, maxY);
 
     const x = (m) => pad.l + (m / RoiEngine.HORIZON_MONTHS) * innerW;
     const y = (v) => pad.t + innerH - ((v - minY) / (maxY - minY)) * innerH;
@@ -309,13 +328,26 @@
       } else if (Math.abs(labelY - zeroY) < 16) {
         labelY = Math.min(height - pad.b + 22, zeroY + 28);
       }
+      const labelMargin = 6;
+      const innerRight = width - pad.r - labelMargin;
+      const innerLeft = pad.l + labelMargin;
+      let labelX = cx;
+      let labelAnchor = 'middle';
+      const approxHalfWidth = label.length * 3.2;
+      if (cx + approxHalfWidth > innerRight) {
+        labelX = innerRight;
+        labelAnchor = 'end';
+      } else if (cx - approxHalfWidth < innerLeft) {
+        labelX = innerLeft;
+        labelAnchor = 'start';
+      }
       const labelStroke =
         'paint-order="stroke" stroke="#fff" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"';
       paybackMark =
         '<line x1="' + cx + '" y1="' + zeroY + '" x2="' + cx + '" y2="' + cy + '" stroke="#1b5e9d" stroke-width="1.5" stroke-dasharray="3 2" opacity="0.85" />' +
         '<circle cx="' + cx + '" cy="' + cy + '" r="7" fill="#1b5e9d" stroke="#fff" stroke-width="2.5" />' +
         '<circle cx="' + cx + '" cy="' + cy + '" r="3" fill="#fff" />' +
-        '<text x="' + cx + '" y="' + labelY + '" text-anchor="middle" font-size="11" font-weight="600" fill="#1b5e9d" ' +
+        '<text x="' + labelX + '" y="' + labelY + '" text-anchor="' + labelAnchor + '" font-size="11" font-weight="600" fill="#1b5e9d" ' +
         labelStroke +
         '>' +
         escapeHtml(label) +
@@ -338,7 +370,7 @@
       yLabels +=
         '<line x1="' + pad.l + '" y1="' + yy + '" x2="' + (width - pad.r) + '" y2="' + yy + '" stroke="#e0e4ea" />' +
         '<text x="' + (pad.l - 8) + '" y="' + (yy + 4) + '" text-anchor="end" font-size="10">' +
-        escapeHtml(formatChartY(val)) +
+        escapeHtml(formatChartY(val, yScale)) +
         '</text>';
     }
 
@@ -517,8 +549,6 @@
 
   btnPrint.addEventListener('click', () => {
     if (!recalc() || !lastResult) return;
-    printDateEl.hidden = false;
-    printDateEl.textContent = formatPrintDate();
     window.print();
   });
 

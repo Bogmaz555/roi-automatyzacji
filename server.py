@@ -35,6 +35,8 @@ MIME_OVERRIDES = {
 def safe_resolve(path: str) -> str | None:
     """Mapuje ścieżkę URL na plik w katalogu projektu; odrzuca path traversal."""
     path = unquote(path)
+    if "\x00" in path:
+        return None
     path = path.split("?", 1)[0].split("#", 1)[0]
     if path.startswith("/"):
         path = path[1:]
@@ -45,9 +47,19 @@ def safe_resolve(path: str) -> str | None:
         return None
     if not is_public_path(norm):
         return None
-    full = os.path.realpath(os.path.join(ROOT, norm))
+    try:
+        full = os.path.realpath(os.path.join(ROOT, norm))
+    except (OSError, ValueError):
+        return None
     root_real = os.path.realpath(ROOT)
     if not full.startswith(root_real + os.sep) and full != root_real:
+        return None
+    try:
+        rel = os.path.relpath(full, root_real)
+    except ValueError:
+        return None
+    rel_norm = posixpath.normpath(rel.replace(os.sep, "/"))
+    if not is_public_path(rel_norm):
         return None
     if not os.path.isfile(full):
         return None
