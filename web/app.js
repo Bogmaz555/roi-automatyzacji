@@ -584,7 +584,7 @@
     window.print();
   });
 
-  fetch('/config.json')
+  fetch(window.location.pathname.includes('/web/') ? '../config.json' : './config.json')
     .then((r) => {
       if (!r.ok) throw new Error('Nie udało się wczytać konfiguracji');
       return r.json();
