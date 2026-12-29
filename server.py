@@ -12,7 +12,7 @@ from urllib.parse import unquote
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
 ALLOWED_PREFIXES = ("web/", "engine/", "docs/")
-ALLOWED_ROOT_FILES = frozenset({"config.json", "README.md", "LICENSE"})
+ALLOWED_ROOT_FILES = frozenset({"config.json", "README.md", "LICENSE", "index.html", "og.jpg", "favicon.svg"})
 
 
 def is_public_path(norm: str) -> bool:

@@ -87,6 +87,16 @@ class HttpServerTests(unittest.TestCase):
             self.get("/.git/HEAD")
         self.assertEqual(ctx.exception.code, 404)
 
+    def test_og_image_ok(self):
+        resp = self.get("/og.jpg")
+        self.assertEqual(resp.status, 200)
+        self.assertIn("image/jpeg", resp.headers.get("Content-Type", ""))
+
+    def test_favicon_ok(self):
+        resp = self.get("/web/favicon.svg")
+        self.assertEqual(resp.status, 200)
+        self.assertIn("image/svg+xml", resp.headers.get("Content-Type", ""))
+
 
 if __name__ == "__main__":
     unittest.main()
