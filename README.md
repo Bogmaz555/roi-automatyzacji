@@ -12,6 +12,8 @@ python3 server.py --port 8792
 
 Następnie otwórz w przeglądarce: [http://127.0.0.1:8792](http://127.0.0.1:8792)
 
+Aplikacja jest też zwykłą stroną statyczną: `index.html` w katalogu głównym oraz pliki `web/`, `engine/` i `config.json` mogą być serwowane bez Pythona.
+
 Wymagania: Python 3 (biblioteka standardowa) oraz Node.js do testów logiki (`node --test`).
 
 ## Struktura katalogów

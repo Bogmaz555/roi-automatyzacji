@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kalkulator ROI automatyzacji paletyzacji</title>
+  <meta property="og:title" content="Kalkulator opłacalności automatyzacji paletyzacji">
+  <meta property="og:image" content="/og.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/web/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/web/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <h1 id="app-title">Kalkulator opłacalności automatyzacji</h1>
+    <p class="tagline">Model przepływów pieniężnych i wyniku księgowego dla decyzji inwestycyjnej</p>
+  </header>
+
+  <main class="layout">
+    <section class="panel inputs-panel no-print" aria-labelledby="inputs-heading">
+      <h2 id="inputs-heading">Założenia</h2>
+      <div id="validation-errors" class="errors" role="alert" hidden></div>
+      <form id="calc-form" novalidate>
+        <fieldset>
+          <legend>Organizacja pracy</legend>
+          <div class="field">
+            <span>Liczba zmian</span>
+            <div class="segmented" role="group" aria-label="Liczba zmian">
+              <label><input type="radio" name="shifts" value="1"> 1</label>
+              <label><input type="radio" name="shifts" value="2" checked> 2</label>
+              <label><input type="radio" name="shifts" value="3"> 3</label>
+            </div>
+          </div>
+          <label class="field">
+            <span>Operatorzy na zmianę</span>
+            <input type="number" name="operatorsPerShift" min="1" step="1" value="1">
+          </label>
+          <label class="field">
+            <span>Pełny miesięczny koszt etatu (koszt pracodawcy), zł</span>
+            <input type="number" name="monthlyEmployerCostPln" min="0" max="1000000" step="100" value="8000">
+          </label>
+          <label class="field">
+            <span>Dni robocze w roku</span>
+            <input type="number" name="workingDaysPerYear" min="1" step="1" value="250">
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Inwestycja i eksploatacja</legend>
+          <label class="field">
+            <span>CAPEX wdrożenia netto, zł</span>
+            <input type="number" name="capexNetPln" min="0" max="1000000000" step="1000" value="650000">
+          </label>
+          <label class="field">
+            <span>Roczny koszt serwisu i energii, zł</span>
+            <input type="number" name="annualServiceAndEnergyPln" min="0" max="1000000000" step="500" value="26000">
+            <small id="service-hint" class="hint"></small>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Finansowanie</legend>
+          <label class="field">
+            <span>Forma</span>
+            <select name="financing">
+              <option value="leasing">Leasing finansowy</option>
+              <option value="cash">Gotówka</option>
+            </select>
+          </label>
+          <div id="leasing-fields">
+            <label class="field">
+              <span>Wpłata własna, %</span>
+              <input type="number" name="leasingDownPaymentPercent" min="0" max="100" step="0.1" value="10">
+            </label>
+            <label class="field">
+              <span>Okres leasingu, miesiące</span>
+              <input type="number" name="leasingMonths" min="1" max="60" step="1" value="60">
+            </label>
+            <label class="field">
+              <span>Orientacyjny roczny koszt finansowania, %</span>
+              <input type="number" name="annualFinancingCostPercent" min="0" step="0.01" value="6.79">
+              <small class="hint">Np. stopa bazowa 3,79% + marża 3%</small>
+            </label>
+            <label class="field">
+              <span>Wartość wykupu, %</span>
+              <input type="number" name="residualValuePercent" min="0" max="100" step="0.1" value="1">
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Korzyści dodatkowe</legend>
+          <label class="toggle field">
+            <input type="checkbox" name="includeHiddenLaborCosts" checked>
+            <span>Uwzględnij ukryte koszty pracy (absencje, rotacja, nadgodziny)</span>
+          </label>
+          <label class="field">
+            <span>Dodatkowy zysk z wydajności i ograniczenia braków, zł/rok</span>
+            <input type="range" name="additionalAnnualGainPln" min="0" max="300000" step="25" value="65750">
+            <output id="gain-output">65 750 zł</output>
+            <small class="hint">Wartość startowa pochodzi z przykładu modelowego (wydajność i ograniczenie braków) — możesz ją zmienić. Oszacuj wpływ linii jako dodatkową korzyść roczną przed podatkiem.</small>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Podatek i ulga na robotyzację</legend>
+          <label class="toggle field">
+            <input type="checkbox" name="robotizationReliefEnabled">
+            <span>Ulga na robotyzację (dodatkowe 50% KUP — symulacja orientacyjna, domyślnie wyłączona)</span>
+          </label>
+          <div id="relief-period-fields" hidden>
+            <label class="field">
+              <span>Miesiąc rozpoczęcia inwestycji</span>
+              <select name="investmentStartMonth">
+                <option value="1">styczeń</option>
+                <option value="2">luty</option>
+                <option value="3">marzec</option>
+                <option value="4">kwiecień</option>
+                <option value="5">maj</option>
+                <option value="6">czerwiec</option>
+                <option value="7">lipiec</option>
+                <option value="8">sierpień</option>
+                <option value="9">wrzesień</option>
+                <option value="10">październik</option>
+                <option value="11">listopad</option>
+                <option value="12">grudzień</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Rok rozpoczęcia inwestycji</span>
+              <input type="number" name="investmentStartYear" min="2025" max="2045" step="1" value="2027">
+              <small id="relief-months-note" class="hint"></small>
+            </label>
+          </div>
+          <p class="hint relief-disclaimer">
+            Ulga jest naliczana tylko do grudnia 2036 r. włącznie. Możliwość skorzystania z niej zależy od okresu obowiązywania przepisów i kwalifikacji kosztów — potwierdź to z księgowością lub doradcą podatkowym.
+          </p>
+          <label class="field">
+            <span>Stawka podatku</span>
+            <select name="taxRateMode">
+              <option value="cit19">CIT 19%</option>
+              <option value="cit9">CIT 9%</option>
+              <option value="custom">Własna stawka</option>
+            </select>
+          </label>
+          <label class="field" id="custom-tax-row" hidden>
+            <span>Własna stawka, %</span>
+            <input type="number" name="customTaxRatePercent" min="0" max="100" step="0.1" value="19">
+          </label>
+          <label class="field">
+            <span>Udział kosztu kwalifikowanego, %</span>
+            <input type="number" name="qualifiedCostSharePercent" min="0" max="100" step="1" value="80">
+          </label>
+          <label class="field">
+            <span>Amortyzacja liniowa rocznie, %</span>
+            <input type="number" name="linearDepreciationRatePercent" min="0.1" max="100" step="0.1" value="18">
+          </label>
+        </fieldset>
+      </form>
+    </section>
+
+    <section class="panel results-panel" aria-labelledby="results-heading">
+      <h2 id="results-heading">Wyniki</h2>
+      <div class="actions no-print">
+        <button type="button" id="btn-csv">Eksportuj CSV</button>
+        <button type="button" id="btn-print">Drukuj kartę decyzyjną</button>
+      </div>
+      <p id="print-date" class="print-only" hidden></p>
+
+      <div class="kpi-grid" id="kpi-grid"></div>
+
+      <h3>Scenariusze</h3>
+      <div class="table-wrap">
+        <table id="scenario-table">
+          <caption class="sr-only">Porównanie scenariusza ostrożnego, bazowego i optymistycznego</caption>
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="explain scenario-roi-note">
+        ROI 5-letnie = skumulowany przepływ po 5 latach / nakład własny na start (gotówka: CAPEX, leasing: wpłata własna).
+      </p>
+
+      <h3>Skumulowany przepływ gotówkowy (trzy scenariusze)</h3>
+      <div id="chart-host" class="chart-host"></div>
+
+      <h3>Przepływ pieniężny a wynik księgowy</h3>
+      <p class="explain">
+        <strong>Przepływ pieniężny</strong> obejmuje faktyczne wpływy i wypływy (np. cała rata leasingu, w tym kapitał).
+        <strong>Wynik księgowy</strong> uwzględnia amortyzację i odsetki jako koszt, ale nie traktuje spłaty kapitału jako kosztu podatkowego.
+      </p>
+      <div class="table-wrap">
+        <table id="annual-table">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+
+      <h3 class="assumptions-heading">Podsumowanie założeń</h3>
+      <dl id="assumptions-summary" class="assumptions-summary"></dl>
+    </section>
+  </main>
+
+  <footer class="site-footer" id="site-footer"></footer>
+
+  <script src="/engine/calculator.js"></script>
+  <script src="/web/app.js"></script>
+</body>
+</html>
